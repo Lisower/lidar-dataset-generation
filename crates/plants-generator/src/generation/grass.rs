@@ -700,342 +700,249 @@ fn generate_sunflower_tuft(config: &PlantConfig, seed: Seed) -> GrassTuft {
     }
 }
 
-/// Сгенерировать кукурузу: высокий прочный стебель,
-/// широкие листья, початки и верхушечная метёлка.
+/// Сгенерировать кукурузу: цилиндрический стебель, изогнутые листья,
+/// объёмные початки в зелёных обёртках и верхушечная метёлка.
 fn generate_corn_tuft(config: &PlantConfig, seed: Seed) -> GrassTuft {
+    use std::f32::consts::{PI, TAU};
+
     let mut rng = seed.with_label("corn_tuft").rng();
     let g = &config.grass;
-
     let height = rng.random_range(g.tuft_height_min..=g.tuft_height_max);
+    let lean_angle = rng.random_range(0.0..TAU);
+    let lean = g.blade_bend * height * 0.05;
+    let base = Vec3::ZERO;
+    let top = Vec3::new(lean_angle.cos() * lean, lean_angle.sin() * lean, height);
 
     let mut green_faces: Vec<Polygon> = Vec::new();
+    let mut husk_faces: Vec<Polygon> = Vec::new();
     let mut cob_faces: Vec<Polygon> = Vec::new();
+    let mut silk_faces: Vec<Polygon> = Vec::new();
     let mut tassel_faces: Vec<Polygon> = Vec::new();
+    let mut leaf_triangles: Vec<[Vec3; 3]> = Vec::new();
+    let mut cob_triangles: Vec<[Vec3; 3]> = Vec::new();
+    let mut husk_triangles: Vec<[Vec3; 3]> = Vec::new();
+    let mut tassel_segments: Vec<(Vec3, Vec3)> = Vec::new();
 
-    let base = Vec3::ZERO;
-
-    // Небольшой естественный наклон растения.
-    let lean_angle = rng.random_range(0.0..std::f32::consts::TAU);
-    let lean = g.blade_bend * height * 0.05;
-
-    let top = Vec3::new(
-        lean_angle.cos() * lean,
-        lean_angle.sin() * lean,
-        height,
-    );
-
-    // Стебель делаем крестом из двух плоскостей,
-    // чтобы он выглядел объёмнее с разных направлений.
-    let stem_half_width = g.blade_width * 0.22;
-
-    for dir in [
-        Vec3::new(1.0, 0.0, 0.0),
-        Vec3::new(0.0, 1.0, 0.0),
-    ] {
-        let b0 = base - dir * stem_half_width;
-        let b1 = base + dir * stem_half_width;
-        let t0 = top + dir * stem_half_width * 0.72;
-        let t1 = top - dir * stem_half_width * 0.72;
-
-        green_faces.push(
-            Polygon::quad(b0, b1, t0, t1)
-                .oriented(Vec3::Z),
-        );
+    // Цилиндрический стебель с небольшим сужением к верхушке.
+    let stem_radius = (height * 0.011).max(g.blade_width * 0.28);
+    let stem_sides = 12usize;
+    for j in 0..stem_sides {
+        let a0 = TAU * j as f32 / stem_sides as f32;
+        let a1 = TAU * (j + 1) as f32 / stem_sides as f32;
+        let r0 = Vec3::new(a0.cos(), a0.sin(), 0.0);
+        let r1 = Vec3::new(a1.cos(), a1.sin(), 0.0);
+        green_faces.push(Polygon::quad(
+            base + r0 * stem_radius, base + r1 * stem_radius,
+            top + r1 * stem_radius * 0.70, top + r0 * stem_radius * 0.70,
+        ));
     }
 
-    // Сохраняем геометрию листьев для облака точек.
-    let mut corn_leaves: Vec<(Vec3, Vec3, Vec3, f32, f32)> = Vec::new();
-
-    // Широкие длинные листья кукурузы располагаются
-    // попеременно вдоль большей части стебля.
-    let leaf_count = 14usize;
-
+    // Лист состоит из двух половин с приподнятой центральной жилкой.
+    // Секции обеспечивают плавный изгиб вверх у основания и вниз у кончика.
+    let leaf_count = 15usize;
     for i in 0..leaf_count {
-        let t = 0.12 + i as f32 * 0.072;
-        let center = base + (top - base) * t;
-
-        let angle =
-            lean_angle + i as f32 * 2.45 + rng.random_range(-0.18..0.18);
-
+        let root_t = 0.09 + i as f32 * 0.052;
+        let root = base + (top - base) * root_t;
+        let angle = lean_angle + i as f32 * 2.39996 + rng.random_range(-0.19..0.19);
         let side = Vec3::new(angle.cos(), angle.sin(), 0.0);
         let across = Vec3::new(-side.y, side.x, 0.0);
-
-        let leaf_length = height * rng.random_range(0.28..0.38);
-        let leaf_half_width = leaf_length * rng.random_range(0.055..0.075);
-
-        // Лист состоит из двух соединённых сегментов:
-        // широкий у основания и постепенно сужающийся к кончику.
-        let mid = center
-            + side * (leaf_length * 0.55)
-            + Vec3::Z * (leaf_length * 0.06);
-
-        let tip = center
-            + side * leaf_length
-            - Vec3::Z * (leaf_length * rng.random_range(0.03..0.08));
-
-        let base_half_width = leaf_half_width * 0.38;
-        let mid_half_width = leaf_half_width;
-        let tip_half_width = leaf_half_width * 0.08;
-
-        // Первая половина листа.
-        green_faces.push(
-            Polygon::quad(
-                center - across * base_half_width,
-                center + across * base_half_width,
-                mid + across * mid_half_width,
-                mid - across * mid_half_width,
-            )
-            .oriented(Vec3::Z),
-        );
-
-        // Вторая половина постепенно сужается к кончику.
-        green_faces.push(
-            Polygon::quad(
-                mid - across * mid_half_width,
-                mid + across * mid_half_width,
-                tip + across * tip_half_width,
-                tip - across * tip_half_width,
-            )
-            .oriented(Vec3::Z),
-        );
-
-        corn_leaves.push((
-            center,
-            side,
-            across,
-            leaf_length,
-            leaf_half_width,
-        ));
-    }
-
-    // Початки. Располагаем их в средней и верхней части растения.
-    let mut corn_cobs: Vec<(Vec3, Vec3, f32, f32)> = Vec::new();
-
-    let cob_count = 2usize;
-
-    for i in 0..cob_count {
-        let t = if i == 0 { 0.48 } else { 0.64 };
-        let center = base + (top - base) * t;
-
-        let angle =
-            lean_angle + 1.15 + i as f32 * 2.75;
-
-        let outward = Vec3::new(angle.cos(), angle.sin(), 0.0);
-        let across = Vec3::new(-outward.y, outward.x, 0.0);
-
-        let cob_length = height * rng.random_range(0.12..0.16);
-        let cob_half_width = cob_length * rng.random_range(0.12..0.16);
-
-        let cob_base =
-            center + outward * (stem_half_width * 1.2);
-
-        let cob_tip =
-            cob_base
-                + outward * (cob_length * 0.28)
-                + Vec3::Z * (cob_length * 0.92);
-
-        // Початок изображаем вытянутым ромбом.
-        let cob_mid = (cob_base + cob_tip) * 0.5;
-
-        cob_faces.push(
-            Polygon::quad(
-                cob_base,
-                cob_mid + across * cob_half_width,
-                cob_tip,
-                cob_mid - across * cob_half_width,
-            )
-            .oriented(Vec3::Z),
-        );
-
-        // Зелёные листья-обёртки вокруг основания початка.
-        let husk_length = cob_length * 1.15;
-
-        let husk_tip =
-            cob_base
-                + outward * (husk_length * 0.42)
-                + Vec3::Z * (husk_length * 0.90);
-
-        green_faces.push(
-            Polygon::triangle(
-                cob_base - across * cob_half_width * 1.25,
-                cob_base + across * cob_half_width * 1.25,
-                husk_tip,
-            )
-            .oriented(Vec3::Z),
-        );
-
-        corn_cobs.push((
-            cob_base,
-            cob_tip,
-            cob_length,
-            cob_half_width,
-        ));
-    }
-
-    // Верхушечная метёлка.
-    let tassel_center = top;
-    let tassel_height = height * 0.13;
-    let tassel_branches = 9usize;
-
-    for i in 0..tassel_branches {
-        let angle =
-            std::f32::consts::TAU * i as f32 / tassel_branches as f32;
-
-        let radial = Vec3::new(angle.cos(), angle.sin(), 0.0);
-
-        let branch_length =
-            height * rng.random_range(0.055..0.095);
-
-        let branch_tip =
-            tassel_center
-                + radial * branch_length
-                + Vec3::Z * tassel_height
-                    * rng.random_range(0.55..1.0);
-
-        let tangent = Vec3::new(-radial.y, radial.x, 0.0);
-        let half_width = g.blade_width * 0.08;
-
-        tassel_faces.push(
-            Polygon::quad(
-                tassel_center - tangent * half_width,
-                tassel_center + tangent * half_width,
-                branch_tip + tangent * half_width * 0.25,
-                branch_tip - tangent * half_width * 0.25,
-            )
-            .oriented(Vec3::Z),
-        );
-    }
-
-    // Центральная веточка метёлки.
-    let tassel_tip =
-        tassel_center + Vec3::Z * tassel_height;
-
-    tassel_faces.push(
-        Polygon::quad(
-            tassel_center - Vec3::X * g.blade_width * 0.08,
-            tassel_center + Vec3::X * g.blade_width * 0.08,
-            tassel_tip + Vec3::X * g.blade_width * 0.025,
-            tassel_tip - Vec3::X * g.blade_width * 0.025,
-        )
-        .oriented(Vec3::Z),
-    );
-
-    // Облако точек кукурузы повторяет стебель, листья,
-    // початки и верхушечную метёлку.
-    let pts = g.tuft_cloud_points.clamp(64, 256);
-    let mut cloud: Vec<Vec3> = Vec::with_capacity(pts);
-
-    // Стебель.
-    let stem_points = pts / 3;
-
-    for _ in 0..stem_points {
-        let t = rng.random_range(0.0..1.0);
-        let center = base + (top - base) * t;
-
-        let angle = rng.random_range(0.0..std::f32::consts::TAU);
-        let radius = rng.random_range(0.0..stem_half_width);
-
-        cloud.push(
-            center
-                + Vec3::new(
-                    angle.cos() * radius,
-                    angle.sin() * radius,
-                    0.0,
-                ),
-        );
-    }
-
-    // Широкие листья.
-    let leaf_points = pts * 2 / 5;
-
-    for _ in 0..leaf_points {
-        let leaf_index = rng.random_range(0..corn_leaves.len());
-
-        let (center, side, across, leaf_length, max_half_width) =
-            corn_leaves[leaf_index];
-
-        let along = rng.random_range(0.02..1.0);
-        let width_factor = (std::f32::consts::PI * along).sin();
-        let half_width = max_half_width * width_factor;
-
-        let sideways = rng.random_range(-half_width..half_width);
-
-        let vertical_curve =
-            leaf_length * (0.10 * along - 0.18 * along * along);
-
-        cloud.push(
-            center
-                + side * (leaf_length * along)
-                + across * sideways
-                + Vec3::Z * vertical_curve,
-        );
-    }
-
-    // Початки.
-    for &(cob_base, cob_tip, _cob_length, cob_half_width) in &corn_cobs {
-        for _ in 0..12 {
-            let t = rng.random_range(0.0..1.0);
-            let center = cob_base + (cob_tip - cob_base) * t;
-
-            let angle = rng.random_range(0.0..std::f32::consts::TAU);
-            let radius =
-                rng.random_range(0.0..cob_half_width)
-                    * (std::f32::consts::PI * t).sin().max(0.25);
-
-            cloud.push(
-                center
-                    + Vec3::new(
-                        angle.cos() * radius,
-                        angle.sin() * radius,
-                        0.0,
-                    ),
-            );
+        let length = height * rng.random_range(0.34..0.47);
+        let max_half_width = length * rng.random_range(0.125..0.165);
+        let droop = rng.random_range(0.35..0.48);
+        let sections = 12usize;
+        let mut previous: Option<(Vec3, Vec3, Vec3)> = None;
+        for j in 0..=sections {
+            let t = j as f32 / sections as f32;
+            let center = root + side * (length * t)
+                + Vec3::Z * (length * (0.40 * t - droop * t * t));
+            let width = max_half_width * (PI * t).sin().max(0.0).powf(0.72);
+            let width = if j == 0 { max_half_width * 0.10 } else { width };
+            let ridge = center + Vec3::Z * (width * 0.15);
+            let left = center - across * width;
+            let right = center + across * width;
+            if let Some((old_left, old_ridge, old_right)) = previous {
+                for tri in [
+                    [old_left, old_ridge, ridge], [old_left, ridge, left],
+                    [old_ridge, old_right, right], [old_ridge, right, ridge],
+                ] {
+                    green_faces.push(Polygon::triangle(tri[0], tri[1], tri[2]).oriented(Vec3::Z));
+                    leaf_triangles.push(tri);
+                }
+            }
+            previous = Some((left, ridge, right));
         }
     }
 
-    // Остаток точек — метёлка.
-    while cloud.len() < pts {
-        let angle = rng.random_range(0.0..std::f32::consts::TAU);
-        let radial = Vec3::new(angle.cos(), angle.sin(), 0.0);
+    // Два початка с толстыми объёмными телами и длинными обёрточными листьями.
+    for i in 0..2usize {
+        let stem_t = if i == 0 { 0.48 } else { 0.65 };
+        let attachment = base + (top - base) * stem_t;
+        let angle = lean_angle + 0.65 + i as f32 * PI;
+        let outward = Vec3::new(angle.cos(), angle.sin(), 0.0);
+        let tangent = Vec3::new(-outward.y, outward.x, 0.0);
+        let axis = (outward * 0.46 + Vec3::Z * 0.89).normalize();
+        let normal = axis.cross(tangent).normalize();
+        let cob_length = height * rng.random_range(0.17..0.20);
+        let cob_radius = cob_length * rng.random_range(0.21..0.24);
+        let cob_base = attachment + outward * (stem_radius * 1.6);
+        let rings = 16usize;
+        let sides = 16usize;
+        let surface = |t: f32, a: f32, scale: f32| -> Vec3 {
+            let profile = (PI * t).sin().max(0.0).powf(0.35);
+            let radius = cob_radius * (0.20 + 0.80 * profile) * (1.0 - 0.12 * t) * scale;
+            cob_base + axis * (cob_length * t)
+                + (tangent * a.cos() + normal * a.sin()) * radius
+        };
+        for j in 0..rings {
+            let t0 = j as f32 / rings as f32;
+            let t1 = (j + 1) as f32 / rings as f32;
+            for k in 0..sides {
+                let a0 = TAU * k as f32 / sides as f32;
+                let a1 = TAU * (k + 1) as f32 / sides as f32;
+                let p0 = surface(t0, a0, 1.0);
+                let p1 = surface(t0, a1, 1.0);
+                let p2 = surface(t1, a1, 1.0);
+                let p3 = surface(t1, a0, 1.0);
+                for tri in [[p0, p1, p2], [p0, p2, p3]] {
+                    cob_faces.push(Polygon::triangle(tri[0], tri[1], tri[2]));
+                    cob_triangles.push(tri);
+                }
+            }
+        }
 
-        let t = rng.random_range(0.0..1.0);
-
-        cloud.push(
-            tassel_center
-                + radial * (height * 0.075 * t)
-                + Vec3::Z * (tassel_height * t),
-        );
+        // Плотная обёртка: широкий непрерывный цилиндрический слой закрывает
+        // основную часть початка. На верхушке видна лишь небольшая золотистая часть.
+        // Радиус обёртки чуть больше радиуса початка, чтобы не было z-fighting.
+        let husk_rings = 14usize;
+        for j in 0..husk_rings {
+            let t0 = 0.015 + 0.82 * j as f32 / husk_rings as f32;
+            let t1 = 0.015 + 0.82 * (j + 1) as f32 / husk_rings as f32;
+            for k in 0..sides {
+                let a0 = TAU * k as f32 / sides as f32;
+                let a1 = TAU * (k + 1) as f32 / sides as f32;
+                let p0 = surface(t0, a0, 1.065);
+                let p1 = surface(t0, a1, 1.065);
+                let p2 = surface(t1, a1, 1.065);
+                let p3 = surface(t1, a0, 1.065);
+                for tri in [[p0, p1, p2], [p0, p2, p3]] {
+                    husk_faces.push(Polygon::triangle(tri[0], tri[1], tri[2]));
+                    husk_triangles.push(tri);
+                }
+            }
+        }
+        // Заострённые края отдельных листьев обёртки выступают над початком.
+        for k in 0..6usize {
+            let a = TAU * k as f32 / 6.0;
+            let root_l = surface(0.61, a - 0.45, 1.085);
+            let root_r = surface(0.61, a + 0.45, 1.085);
+            let mid_l = surface(0.79, a - 0.27, 1.12);
+            let mid_r = surface(0.79, a + 0.27, 1.12);
+            let tip = surface(0.91 + rng.random_range(-0.025..0.025), a, 1.18);
+            for tri in [[root_l, root_r, mid_r], [root_l, mid_r, mid_l], [mid_l, mid_r, tip]] {
+                husk_faces.push(Polygon::triangle(tri[0], tri[1], tri[2]));
+                husk_triangles.push(tri);
+            }
+        }
+        // Небольшой пучок шелковистых нитей на кончике початка.
+        let silk_start = cob_base + axis * (cob_length * 0.95);
+        for k in 0..7usize {
+            let a = TAU * k as f32 / 7.0;
+            let radial = tangent * a.cos() + normal * a.sin();
+            let end = silk_start + axis * (cob_length * rng.random_range(0.10..0.18))
+                + radial * (cob_radius * 0.30);
+            silk_faces.push(Polygon::quad(
+                silk_start - tangent * 0.0015,
+                silk_start + tangent * 0.0015,
+                end + tangent * 0.0005,
+                end - tangent * 0.0005,
+            ));
+        }
     }
 
-    let part = Part::new(
-        "кукуруза",
-        g.color,
-        green_faces,
-        true,
-        cloud,
-    )
-    .child(Part::new(
-        "початки",
-        Color::srgb(0.78, 0.62, 0.16),
-        cob_faces,
-        true,
-        Vec::new(),
-    ))
-    .child(Part::new(
-        "метёлка",
-        Color::srgb(0.72, 0.62, 0.30),
-        tassel_faces,
-        true,
-        Vec::new(),
-    ));
+    // Метёлка: центральный стержень и боковые ветви с ответвлениями.
+    let tassel_height = height * 0.20;
+    let mut add_tassel = |start: Vec3, end: Vec3, width: f32| {
+        let axis = (end - start).normalize();
+        let cross = axis.cross(Vec3::Y);
+        let cross = if cross.length_squared() < 0.001 { Vec3::X } else { cross.normalize() };
+        tassel_faces.push(Polygon::quad(
+            start - cross * width, start + cross * width,
+            end + cross * width * 0.25, end - cross * width * 0.25,
+        ));
+        tassel_segments.push((start, end));
+    };
+    add_tassel(top, top + Vec3::Z * tassel_height, 0.004);
+    for i in 0..13usize {
+        let angle = TAU * i as f32 / 13.0 + rng.random_range(-0.14..0.14);
+        let radial = Vec3::new(angle.cos(), angle.sin(), 0.0);
+        let start = top + Vec3::Z * (tassel_height * rng.random_range(0.10..0.42));
+        let joint = start + radial * (height * rng.random_range(0.055..0.080))
+            + Vec3::Z * (tassel_height * 0.35);
+        let end = joint + radial * (height * rng.random_range(0.045..0.075))
+            + Vec3::Z * (tassel_height * rng.random_range(0.12..0.30));
+        add_tassel(start, joint, 0.0035);
+        add_tassel(joint, end, 0.002);
+        for branch in [-1.0f32, 1.0] {
+            let twig_end = joint + radial * (height * 0.018)
+                + Vec3::new(-radial.y, radial.x, 0.0) * (branch * height * 0.018)
+                + Vec3::Z * (tassel_height * 0.17);
+            add_tassel(joint, twig_end, 0.0015);
+        }
+    }
 
+    // Синтетическое облако: точки на стебле, листьях, початках, обёртках и метёлке.
+    let pts = g.tuft_cloud_points.clamp(1200, 2400);
+    let mut cloud: Vec<Vec3> = Vec::with_capacity(pts);
+    let stem_points = pts * 18 / 100;
+    let leaf_points = pts * 51 / 100;
+    let cob_points = pts * 9 / 100;
+    let husk_points = pts * 17 / 100;
+    for _ in 0..stem_points {
+        let t = rng.random_range(0.0..1.0);
+        let a = rng.random_range(0.0..TAU);
+        let center = base + (top - base) * t;
+        let r = stem_radius * (1.0 - 0.30 * t);
+        cloud.push(center + Vec3::new(a.cos() * r, a.sin() * r, 0.0));
+    }
+    // Равномерная выборка внутри выбранного треугольника.
+    let sample_tri = |tri: [Vec3; 3], u: f32, v: f32| -> Vec3 {
+        tri[0] * (1.0 - u) + tri[1] * (u * (1.0 - v)) + tri[2] * (u * v)
+    };
+    for _ in 0..leaf_points {
+        let idx = rng.random_range(0..leaf_triangles.len());
+        let u = rng.random_range(0.0f32..1.0).sqrt();
+        let v = rng.random_range(0.0f32..1.0);
+        cloud.push(sample_tri(leaf_triangles[idx], u, v));
+    }
+    for _ in 0..cob_points {
+        let idx = rng.random_range(0..cob_triangles.len());
+        let u = rng.random_range(0.0f32..1.0).sqrt();
+        let v = rng.random_range(0.0f32..1.0);
+        cloud.push(sample_tri(cob_triangles[idx], u, v));
+    }
+    for _ in 0..husk_points {
+        let idx = rng.random_range(0..husk_triangles.len());
+        let u = rng.random_range(0.0f32..1.0).sqrt();
+        let v = rng.random_range(0.0f32..1.0);
+        cloud.push(sample_tri(husk_triangles[idx], u, v));
+    }
+    while cloud.len() < pts {
+        let idx = rng.random_range(0..tassel_segments.len());
+        let (start, end) = tassel_segments[idx];
+        cloud.push(start.lerp(end, rng.random_range(0.0..1.0)));
+    }
+
+    let part = Part::new("кукуруза", g.color, green_faces, true, cloud)
+        .child(Part::new("обёртки початков", Color::srgb(0.25, 0.43, 0.12), husk_faces, true, Vec::new()))
+        .child(Part::new("початки", Color::srgb(0.86, 0.70, 0.25), cob_faces, true, Vec::new()))
+        .child(Part::new("шелковистые нити", Color::srgb(0.58, 0.40, 0.18), silk_faces, true, Vec::new()))
+        .child(Part::new("метёлка", Color::srgb(0.72, 0.62, 0.30), tassel_faces, true, Vec::new()));
     let point_cloud = part.collect_cloud();
-
     GrassTuft {
         part,
         point_cloud,
         height: height + tassel_height,
-        radius: g.tuft_radius.max(height * 0.30),
+        radius: g.tuft_radius.max(height * 0.43),
         blade_count: 1,
     }
 }
