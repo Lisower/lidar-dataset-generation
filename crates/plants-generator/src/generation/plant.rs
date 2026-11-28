@@ -128,6 +128,29 @@ impl Plant {
                 cloud.extend(points);
                 continue;
             }
+            // Обе разновидности пальмы: расширяем плоскую пластинку каждого
+            // конечного листочка вайи без увеличения толщины скелетной ветки.
+            if matches!(config.preset, PlantPreset::Palm | PlantPreset::PalmCoconuts)
+                && end.level >= 10
+                && end.taper <= 0.001
+            {
+                let mut side = axis.cross(Vec3::Z).normalize_or_zero();
+                if side.length_squared() < 1e-6 {
+                    side = axis.cross(Vec3::X).normalize_or_zero();
+                }
+                // Полная ширина около 14% длины листочка; у основания
+                // и кончика пластинка сужается до оси.
+                let half_width = (height * 0.105).clamp(0.025, 0.20);
+                let mid = p0.lerp(p1, 0.52);
+                let left = mid - side * half_width;
+                let right = mid + side * half_width;
+                faces.push(Polygon::triangle(p0, left, p1));
+                faces.push(Polygon::triangle(p0, p1, right));
+                // Дополнительные точки лежат на новой поверхности листа.
+                cloud.push(left);
+                cloud.push(right);
+                cloud.push(mid);
+            }
             let midpoint = p0 + offset * 0.5;
             let polygons = if config.preset == PlantPreset::CactusSmall {
                 cactus_small_polygons(
