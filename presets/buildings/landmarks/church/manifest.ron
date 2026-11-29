@@ -1,0 +1,6 @@
+(
+    id: "church",
+    name: "Церковь",
+    description: "",
+    kind: "church",
+)

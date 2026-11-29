@@ -1,0 +1,6 @@
+(
+    id: "lighthouse",
+    name: "Маяк",
+    description: "",
+    kind: "lighthouse",
+)

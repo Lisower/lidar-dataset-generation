@@ -1,9 +1,12 @@
 //! Roof sections meet at the footprint joint without hidden end walls.
 use super::super::roof::roof_faces;
-use super::super::{Building, BuildingConfig, Part};
-use bevy::math::Vec3;
+use super::super::{
+    Building, BuildingConfig, Part, RoofStyle, building::window_specs, roof_profiles,
+};
+use bevy::math::{Quat, Vec3};
 use bevy::transform::components::Transform;
 use generation_core::geometry::Polygon;
+use rand::RngExt;
 
 const EPS: f32 = 1e-4;
 
@@ -14,6 +17,7 @@ pub(super) struct Section {
     y0: f32,
     y1: f32,
     height: f32,
+    spin: Option<u32>,
 }
 
 impl Section {
@@ -24,15 +28,28 @@ impl Section {
             y0: ay.min(by),
             y1: ay.max(by),
             height,
+            spin: None,
         }
     }
 
-    fn faces(self, b: &Building, config: &BuildingConfig) -> Vec<Polygon> {
+    fn roof_pose(self) -> (f32, f32, Transform) {
         let dx = self.x1 - self.x0;
         let dy = self.y1 - self.y0;
-        // Align the ridge with the longer side of each volume.
-        let swap = dy > dx;
-        let (length, width) = if swap { (dy, dx) } else { (dx, dy) };
+        let spin = self.spin.unwrap_or(u32::from(dy > dx));
+        let (length, width) = if spin % 2 == 1 { (dy, dx) } else { (dx, dy) };
+        let transform = Transform::from_xyz(
+            (self.x0 + self.x1) * 0.5,
+            (self.y0 + self.y1) * 0.5,
+            self.height,
+        )
+        .with_rotation(Quat::from_rotation_z(
+            spin as f32 * std::f32::consts::FRAC_PI_2,
+        ));
+        (length, width, transform)
+    }
+
+    fn faces(self, b: &Building, config: &BuildingConfig) -> Vec<Polygon> {
+        let (length, width, transform) = self.roof_pose();
         roof_faces(b.roof, length, width, 0.0, b.roof_pitch_deg, config, 0.0)
             .iter()
             // These sections have no overhang. The standard fascia boards
@@ -43,14 +60,7 @@ impl Section {
                 clean(
                     face.points()
                         .iter()
-                        .map(|p| {
-                            let (x, y) = if swap { (-p.y, p.x) } else { (p.x, p.y) };
-                            Vec3::new(
-                                x + (self.x0 + self.x1) * 0.5,
-                                y + (self.y0 + self.y1) * 0.5,
-                                p.z + self.height,
-                            )
-                        })
+                        .map(|&p| transform.transform_point(p))
                         .collect(),
                 )
             })
@@ -90,18 +100,31 @@ fn solids(section: Section, faces: &[Polygon]) -> Vec<Vec<Plane>> {
 }
 
 pub(super) fn build(
-    main: Section,
-    wing: Section,
+    mut main: Section,
+    mut wing: Section,
     joint: f32,
     b: &Building,
     config: &BuildingConfig,
 ) -> Part {
+    if b.roof == RoofStyle::Shed && config.seed.with_label("opposed-shed-roofs").rng().random() {
+        // Both planes slope along the same axis, but drain away from the seam.
+        let wing_to_east = wing.x0 >= joint - EPS;
+        main.spin = Some(if wing_to_east { 3 } else { 1 });
+        wing.spin = Some(if wing_to_east { 1 } else { 3 });
+    }
     let main_faces = main.faces(b, config);
     let wing_faces = wing.faces(b, config);
     let main_solids = solids(main, &main_faces);
     let wing_solids = solids(wing, &wing_faces);
     let mut walls = Vec::new();
+    let mut gable_openings = Vec::new();
     let mut group = Part::group("compound-roof", b.colors.roof, Transform::IDENTITY);
+    let gable_windows = roof_profiles::has_gable_windows(config);
+    let wing_top = wing_faces
+        .iter()
+        .flat_map(|face| face.points())
+        .map(|p| p.z)
+        .fold(wing.height, f32::max);
     for (name, section, faces, other) in [
         ("main-roof", main, main_faces, &wing_solids),
         ("wing-roof", wing, wing_faces, &main_solids),
@@ -119,7 +142,17 @@ pub(super) fn build(
                 vec![face]
             };
             if gable {
-                walls.extend(fragments);
+                for face in fragments {
+                    if gable_windows
+                        && let Some((panels, window)) =
+                            roof_profiles::gable_window(&face, &b.colors, config)
+                    {
+                        walls.extend(panels);
+                        gable_openings.push(window);
+                    } else {
+                        walls.push(face);
+                    }
+                }
             } else {
                 roofing.extend(fragments);
             }
@@ -132,6 +165,20 @@ pub(super) fn build(
             true,
             config,
         ));
+    }
+    group = group.children(gable_openings);
+    if b.roof == RoofStyle::Mansard {
+        let (length, width, transform) = main.roof_pose();
+        let mut dormer = super::super::roof::mansard_dormer(
+            length,
+            width,
+            0.0,
+            b.roof_pitch_deg,
+            &b.colors,
+            config,
+        );
+        dormer.transform = transform;
+        group = group.child(dormer);
     }
     if wing.height < main.height {
         let outward = if wing.x0 >= joint - EPS {
@@ -146,7 +193,42 @@ pub(super) fn build(
             Vec3::new(joint, wing.y0, main.height),
         )
         .oriented(outward);
-        walls.extend(exposed(wall, &wing_solids));
+        let mut panels = exposed(wall, &wing_solids);
+        let clear_height = main.height - wing_top;
+        if clear_height >= 1.1 {
+            let height = config.window_height.min(clear_height - 0.9);
+            if height >= 0.5 {
+                let windows = window_specs(
+                    config.seed.with_label("above-annex-windows"),
+                    wing.y1 - wing.y0,
+                    config,
+                    &[],
+                );
+                for window in windows {
+                    let center = Vec3::new(
+                        joint,
+                        (wing.y0 + wing.y1) * 0.5 + window.center,
+                        (main.height + wing_top) * 0.5 + window.z_from_center,
+                    );
+                    panels = panels
+                        .iter()
+                        .flat_map(|panel| {
+                            roof_profiles::cut_opening(panel, center, Vec3::Y, window.width, height)
+                        })
+                        .collect();
+                    group = group.child(roof_profiles::opening(
+                        "annex-upper-window",
+                        center,
+                        outward,
+                        window.width,
+                        height,
+                        b.colors.window,
+                        config,
+                    ));
+                }
+            }
+        }
+        walls.extend(panels);
     }
     group.child(Part::from_faces(
         "compound-gables",

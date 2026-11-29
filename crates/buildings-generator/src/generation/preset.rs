@@ -1,4 +1,5 @@
 //! Compound footprints. Only exposed facades contribute points at volume joins.
+use super::building::window_specs;
 use super::elements::{Facade, FaceCutout, WallCtx, door_part, wall_part, window_part};
 use super::elements::{canopy_has_clearance, canopy_part, canopy_selected};
 use super::{Building, BuildingConfig, BuildingPreset, Part};
@@ -54,11 +55,12 @@ pub fn generate(config: &BuildingConfig) -> Building {
     let wing = compound_roof::Section::new(x1 * sx, x2 * sx, y0 * sy, y1, ah);
     root = root.child(compound_roof::build(main, wing, x1 * sx, &b, config));
     b.config = config.clone();
+    b.front = Facade::South;
     b.root = root;
     b.point_cloud = b.root.collect_cloud();
     b.overhang = 0.0;
     b.parapet = false;
-    b.dormer = false;
+    b.dormer = b.roof == super::RoofStyle::Mansard;
     b.occupancy = Occupancy::square(Vec2::ZERO, Vec2::new(l * 0.5 + 0.2, w * 0.5 + 0.2), 0.0);
     b
 }
@@ -90,35 +92,48 @@ fn facade_part(
             thickness: config.wall_thickness,
         };
         let door = entrance && row == 0 && row_h > config.door_height + 0.2;
-        let width = config.window_width.min(length * 0.55);
-        let cut = if door {
-            FaceCutout {
+        let mut cutouts = Vec::new();
+        let mut reserved = Vec::new();
+        if door {
+            let half = config.door_width * 0.5 + 0.6;
+            reserved.push((-half, half));
+            cutouts.push(FaceCutout {
                 along_min: -config.door_width * 0.5 - 0.08,
                 along_max: config.door_width * 0.5 + 0.08,
                 z_min: -row_h * 0.5,
                 z_max: -row_h * 0.5 + config.door_height + 0.1,
-            }
-        } else {
-            FaceCutout {
-                along_min: -width * 0.5 - 0.08,
-                along_max: width * 0.5 + 0.08,
-                z_min: -cfg.window_height * 0.5 - 0.08,
-                z_max: cfg.window_height * 0.5 + 0.08,
-            }
-        };
-        let mut wall = wall_part(&ctx, length, row_h, b.colors.wall, &cfg, &[cut]);
+            });
+        }
+        let windows = window_specs(
+            config
+                .seed
+                .with_label(&format!("compound-windows-{a:?}-{end:?}-{row}")),
+            length,
+            &cfg,
+            &reserved,
+        );
+        cutouts.extend(windows.iter().map(|w| w.cutout(cfg.window_height)));
+        let mut wall = wall_part(&ctx, length, row_h, b.colors.wall, &cfg, &cutouts);
         wall.transform.translation.z += row as f32 * row_h;
-        wall = if door {
-            wall.child(door_part(
+        for window in windows {
+            wall = wall.child(window_part(
+                &ctx,
+                window.center,
+                window.z_from_center,
+                window.width,
+                b.colors.window,
+                &cfg,
+            ));
+        }
+        if door {
+            wall = wall.child(door_part(
                 &ctx,
                 (config.door_height + 0.14) * 0.5 - row_h * 0.5,
                 b.colors.door,
                 config.door_height,
                 &cfg,
-            ))
-        } else {
-            wall.child(window_part(&ctx, 0.0, 0.0, width, b.colors.window, &cfg))
-        };
+            ));
+        }
         if door
             && canopy_selected(config, "door-canopy", config.door_canopy_probability)
             && canopy_has_clearance(config.door_height + 0.14, config.door_height + 0.28, height)

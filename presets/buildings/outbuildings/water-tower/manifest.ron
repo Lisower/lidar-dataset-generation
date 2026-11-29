@@ -1,0 +1,6 @@
+(
+    id: "water-tower",
+    name: "Водонапорная башня",
+    description: "",
+    kind: "water-tower",
+)

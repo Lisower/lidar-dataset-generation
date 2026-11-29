@@ -329,11 +329,19 @@ pub fn gate_part(
     gate
 }
 
-/// Балкон: плита + ограждение (и маленькая дверь на стену).
-///
-/// Балкон — дочерний элемент стены; все его части позиционируются
-/// относительно центра стены.
-#[allow(clippy::too_many_arguments)]
+pub(super) fn balcony_level(config: &BuildingConfig) -> f32 {
+    (config.balcony_floor_level - 0.14).max(0.0)
+}
+
+pub(super) fn balcony_door(config: &BuildingConfig, floor_height: f32) -> (f32, f32) {
+    let threshold = balcony_level(config) + 0.12;
+    let height = (floor_height - threshold - config.roof_thickness - 0.5)
+        .max(1.4)
+        .min(config.door_height);
+    (threshold, height)
+}
+
+/// Балкон: плита, ограждение и дверь в координатах родительской стены.
 pub fn balcony_part(
     ctx: &WallCtx,
     floor_height: f32,
@@ -350,10 +358,9 @@ pub fn balcony_part(
     let bw = config.balcony_width;
     let bd = config.balcony_depth;
     // Высота плиты (от низа этажа) и центр ограждения (от центра стены).
-    let slab_z = config.balcony_floor_level - floor_height * 0.5 + 0.06;
-    let railing_z = config.balcony_floor_level - floor_height * 0.5
-        + 0.12
-        + config.balcony_railing_height * 0.5;
+    let slab_z = balcony_level(config) - floor_height * 0.5 + 0.06;
+    let railing_z =
+        balcony_level(config) - floor_height * 0.5 + 0.12 + config.balcony_railing_height * 0.5;
 
     let slab_size = sized(along_x, bw, bd, 0.12);
     let front_size = sized(along_x, bw, 0.08, config.balcony_railing_height);
@@ -366,11 +373,10 @@ pub fn balcony_part(
 
     // Дверь из комнаты на балкон — на стене, вход на уровне плиты.
     // Высота двери не выше этажа; верх — у потолка этажа.
-    let door_height = (floor_height - config.balcony_floor_level - config.roof_thickness - 0.5)
-        .clamp(1.4, config.door_height);
+    let (threshold, door_height) = balcony_door(config, floor_height);
     let door = door_part(
         ctx,
-        config.balcony_floor_level - floor_height * 0.5 + door_height * 0.5,
+        threshold - floor_height * 0.5 + (door_height + 0.14) * 0.5,
         door_color,
         door_height,
         config,
@@ -388,7 +394,7 @@ pub fn balcony_part(
     .children(
         if with_canopy
             && canopy_has_clearance(
-                config.balcony_floor_level + door_height + 0.07,
+                threshold + door_height + 0.14,
                 floor_height - config.roof_thickness - 0.12,
                 floor_height - config.roof_thickness,
             )
@@ -467,8 +473,7 @@ pub fn enclosed_balcony_part(
     let outward = ctx.facade.outward();
     let along = ctx.facade.along();
     let step = facade_step(config);
-    let lower =
-        config.balcony_floor_level - floor_height * 0.5 + 0.12 + config.balcony_railing_height;
+    let lower = balcony_level(config) - floor_height * 0.5 + 0.12 + config.balcony_railing_height;
     let upper = floor_height * 0.5 - config.roof_thickness - 0.12;
     // Custom dimensions may leave no space above the railing.
     if upper - lower <= 0.12 || config.balcony_width <= 0.2 || config.balcony_depth <= 0.1 {
@@ -724,6 +729,24 @@ mod canopy_tests {
                 };
                 let balcony = balcony_part(&ctx, height, Color::WHITE, Color::WHITE, true, &cfg);
                 let door = &balcony.children[0];
+                let slab = balcony
+                    .children
+                    .iter()
+                    .find(|p| p.name == "балкон-плита")
+                    .unwrap();
+                let slab_top = slab
+                    .faces
+                    .iter()
+                    .flat_map(|face| face.points())
+                    .map(|p| slab.transform.transform_point(*p).z)
+                    .fold(f32::NEG_INFINITY, f32::max);
+                let door_bottom = door.children[0]
+                    .faces
+                    .iter()
+                    .flat_map(|face| face.points())
+                    .map(|p| door.transform.transform_point(*p).z)
+                    .fold(f32::INFINITY, f32::min);
+                assert!((slab_top - door_bottom).abs() < 1e-5);
                 let mut door_top = f32::NEG_INFINITY;
                 for child in &door.children {
                     for face in &child.faces {

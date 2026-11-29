@@ -15,47 +15,56 @@ use std::path::PathBuf;
 
 use bevy::prelude::*;
 use bevy_utils::cameras::CameraPlugin;
-use bevy_utils::preset_selector::PresetSelectorPlugin;
+use bevy_utils::preset_selector::{PresetSelectorPlugin, PresetWindowState};
 use buildings_generator::BuildingPlugin;
-use generation_core::{GenerationControlsPlugin, PointCloudRenderPlugin};
+use generation_core::{GenerationControlsPlugin, PointCloudRenderPlugin, PresetStore};
 
 fn main() {
     use buildings_generator::generation::{BuildingConfig, BuildingPreset};
     let mut config = BuildingConfig::default();
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if !args.is_empty() {
+    let requested = if args.is_empty() {
+        None
+    } else {
         if args.len() != 2 || args[0] != "--preset" {
             eprintln!(
-                "Usage: buildings-generator [--preset rectangular|l-shaped|annex|apartment|multi-entrance|skyscraper|hangar|garage|barn]"
+                "Usage: buildings-generator [--preset {}]",
+                BuildingPreset::ALL.map(BuildingPreset::id).join("|"),
             );
             std::process::exit(2);
         }
-        config.preset = match args[1].as_str() {
-            "rectangular" => BuildingPreset::Rectangular,
-            "l-shaped" => BuildingPreset::LShaped,
-            "annex" => BuildingPreset::WithAnnex,
-            "apartment" => BuildingPreset::ApartmentBlock,
-            "multi-entrance" => BuildingPreset::MultiEntranceApartment,
-            "skyscraper" => BuildingPreset::Skyscraper,
-            "hangar" => BuildingPreset::Hangar,
-            "garage" => BuildingPreset::Garage,
-            "barn" => BuildingPreset::Barn,
-            _ => {
-                eprintln!("Unknown preset: {}", args[1]);
-                std::process::exit(2);
-            }
+        let id = if args[1] == "apartment" {
+            "apartment-block"
+        } else {
+            &args[1]
         };
+        let Some(preset) = BuildingPreset::ALL.into_iter().find(|p| p.id() == id) else {
+            eprintln!("Unknown preset: {}", args[1]);
+            std::process::exit(2);
+        };
+        config.preset = preset;
+        Some(preset)
+    };
+    let mut app = App::new();
+    app.add_plugins((
+        DefaultPlugins.set(bevy_utils::asset_plugin!("assets")),
+        PointCloudRenderPlugin,
+        GenerationControlsPlugin::default(),
+        CameraPlugin::new(Vec3::new(0.0, 3.0, 0.0), 60.0),
+        BuildingPlugin { config },
+        preset_selector_plugin("buildings"),
+    ));
+    if let Some(preset) = requested {
+        let world = app.world_mut();
+        let applied = {
+            let mut store = world.resource_mut::<PresetStore>();
+            store.clear();
+            store.select(preset.id());
+            store.selected.clone()
+        };
+        world.resource_mut::<PresetWindowState>().applied = applied;
     }
-    App::new()
-        .add_plugins((
-            DefaultPlugins.set(bevy_utils::asset_plugin!("assets")),
-            PointCloudRenderPlugin,
-            GenerationControlsPlugin::default(),
-            CameraPlugin::new(Vec3::new(0.0, 3.0, 0.0), 60.0),
-            BuildingPlugin { config },
-            preset_selector_plugin("buildings"),
-        ))
-        .run();
+    app.run();
 }
 
 /// Плагин окна выбора пресетов категории `category`.

@@ -1,6 +1,6 @@
 (
     id: "outbuildings",
     name: "Хозпостройки",
-    description: "Ангары, гаражи и амбары",
+    description: "Ангары, гаражи, амбары, ёмкости, башни и колодцы",
     is_group: true,
 )

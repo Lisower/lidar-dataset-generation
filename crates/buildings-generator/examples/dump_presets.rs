@@ -21,32 +21,30 @@ fn presets_root() -> PathBuf {
     manifest.join("..").join("..").join("presets")
 }
 
-/// id папки пресета (совпадает с kind-тегом, по которому его ищут террейны).
-fn building_id(preset: BuildingPreset) -> &'static str {
-    match preset {
-        BuildingPreset::Rectangular => "rectangular",
-        BuildingPreset::LShaped => "l-shaped",
-        BuildingPreset::WithAnnex => "annex",
-        BuildingPreset::ApartmentBlock => "apartment-block",
-        BuildingPreset::MultiEntranceApartment => "multi-entrance",
-        BuildingPreset::Skyscraper => "skyscraper",
-        BuildingPreset::Hangar => "hangar",
-        BuildingPreset::Garage => "garage",
-        BuildingPreset::Barn => "barn",
-    }
-}
-
 /// Группа (подпапка категории) пресета: `houses` (частные дома) либо
 /// `multi-storey` (многоэтажки).
 fn preset_group(preset: BuildingPreset) -> &'static str {
     match preset {
-        BuildingPreset::Hangar | BuildingPreset::Garage | BuildingPreset::Barn => "outbuildings",
+        BuildingPreset::Hangar
+        | BuildingPreset::Garage
+        | BuildingPreset::Barn
+        | BuildingPreset::Silo
+        | BuildingPreset::WaterTower
+        | BuildingPreset::StorageTank
+        | BuildingPreset::Cistern
+        | BuildingPreset::Well => "outbuildings",
         BuildingPreset::ApartmentBlock
         | BuildingPreset::MultiEntranceApartment
         | BuildingPreset::Skyscraper => "multi-storey",
-        BuildingPreset::Rectangular | BuildingPreset::LShaped | BuildingPreset::WithAnnex => {
-            "houses"
-        }
+        BuildingPreset::Rectangular
+        | BuildingPreset::LShaped
+        | BuildingPreset::WithAnnex
+        | BuildingPreset::Bungalow => "houses",
+        BuildingPreset::Rotunda
+        | BuildingPreset::Tower
+        | BuildingPreset::Lighthouse
+        | BuildingPreset::Church
+        | BuildingPreset::Pagoda => "landmarks",
     }
 }
 
@@ -87,13 +85,13 @@ fn main() {
     for preset in BuildingPreset::ALL {
         let text = ron::ser::to_string_pretty(&with_preset(preset), Default::default())
             .expect("serialize building config");
-        let rel = format!("{}/{}", preset_group(preset), building_id(preset));
+        let rel = format!("{}/{}", preset_group(preset), preset.id());
         write_preset(
             "buildings",
             &rel,
             building_name(preset),
             "",
-            building_id(preset),
+            preset.id(),
             &text,
         );
     }

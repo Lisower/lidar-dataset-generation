@@ -22,6 +22,7 @@ use super::config::BuildingConfig;
 use super::config::RoofStyle;
 use super::elements::Facade;
 use super::part::Part;
+use super::roof_profiles::{self, MANSARD_BREAK_HEIGHT, MANSARD_INSET};
 
 /// Толщина кровли (высота «карнизной доски»), берётся из конфигурации.
 ///
@@ -45,6 +46,15 @@ pub fn roof_faces(
         RoofStyle::HalfHip => half_hip_polys(length, width, overhang, pitch, t, ridge),
         RoofStyle::HalfHipGable => half_hip_gable_polys(length, width, overhang, pitch, t, ridge),
         RoofStyle::Barrel => barrel_polys(length, width, overhang, pitch, t),
+        RoofStyle::Gambrel | RoofStyle::Diamond | RoofStyle::CrossGable | RoofStyle::Mansard => {
+            let x = length * 0.5 + overhang;
+            let y = width * 0.5 + overhang;
+            let mut faces = roof_profiles::rectangular(style, x, y, pitch.to_radians().tan() * y);
+            faces.extend(eave_boards(length, width, overhang, t));
+            faces.extend(eave_soffits(length, width, overhang, t));
+            faces
+        }
+        _ => super::special::roof_faces(style, length, width, overhang, pitch, config),
     }
 }
 
@@ -459,20 +469,21 @@ fn eave_boards(length: f32, width: f32, overhang: f32, t: f32) -> Vec<Polygon> {
 /// Горизонтальные «софиты» под свесом: закрывают просвет между стеной и
 /// кровлей по периметру (на уровне низа карнизной доски).
 fn eave_soffits(length: f32, width: f32, overhang: f32, t: f32) -> Vec<Polygon> {
+    if overhang <= 0.0 {
+        return Vec::new();
+    }
     let (lx, wy) = (length * 0.5 + overhang, width * 0.5 + overhang);
     let (mx, my) = (length * 0.5, width * 0.5);
-    // Чуть ниже карнизных досок, чтобы не драться с ними по z.
-    let z = -t + 0.001;
-    let p = |x: f32, y: f32| Vec3::new(x, y, z);
+    let p = |x: f32, y: f32| Vec3::new(x, y, -t);
     vec![
         // Север: полоса от верха стены до края свеса.
-        Polygon::quad(p(-mx, my), p(mx, my), p(mx, wy), p(-mx, wy)).oriented(Vec3::Z),
+        Polygon::quad(p(-lx, my), p(lx, my), p(lx, wy), p(-lx, wy)).oriented(-Vec3::Z),
         // Юг.
-        Polygon::quad(p(-mx, -wy), p(mx, -wy), p(mx, -my), p(-mx, -my)).oriented(Vec3::Z),
+        Polygon::quad(p(-lx, -wy), p(lx, -wy), p(lx, -my), p(-lx, -my)).oriented(-Vec3::Z),
         // Восток.
-        Polygon::quad(p(mx, -my), p(lx, -my), p(lx, my), p(mx, my)).oriented(Vec3::Z),
+        Polygon::quad(p(mx, -my), p(lx, -my), p(lx, my), p(mx, my)).oriented(-Vec3::Z),
         // Запад.
-        Polygon::quad(p(-lx, -my), p(-mx, -my), p(-mx, my), p(-lx, my)).oriented(Vec3::Z),
+        Polygon::quad(p(-lx, -my), p(-mx, -my), p(-mx, my), p(-lx, my)).oriented(-Vec3::Z),
     ]
 }
 
@@ -528,12 +539,48 @@ pub fn dormer_part(
     let lx = length * 0.5 + overhang;
     let wy = width * 0.5 + overhang;
     let rise = pitch_deg.to_radians().tan() * wy;
-    let run = (ridge + wy).max(0.01);
+    dormer_on_slope(lx, -wy, ridge, rise, colors, config)
+}
+
+pub(super) fn mansard_dormer(
+    length: f32,
+    width: f32,
+    overhang: f32,
+    pitch: f32,
+    colors: &BuildingColors,
+    config: &BuildingConfig,
+) -> Part {
+    let lx = length * 0.5 + overhang;
+    let wy = width * 0.5 + overhang;
+    let front = dormer_on_slope(
+        lx * MANSARD_INSET,
+        -wy,
+        -wy * MANSARD_INSET,
+        pitch.to_radians().tan() * wy * MANSARD_BREAK_HEIGHT,
+        colors,
+        config,
+    );
+    let mut rear = front.clone();
+    rear.transform.rotation = Quat::from_rotation_z(std::f32::consts::PI);
+    Part::group("mansard-dormers", colors.wall, Transform::IDENTITY)
+        .child(front)
+        .child(rear)
+}
+
+fn dormer_on_slope(
+    lx: f32,
+    start: f32,
+    end: f32,
+    rise: f32,
+    colors: &BuildingColors,
+    config: &BuildingConfig,
+) -> Part {
+    let run = (end - start).max(0.01);
     let slope = rise / run;
     let mut rng = config.seed.with_label("integrated-dormer").rng();
     let fraction = rng.random_range(0.25..0.4);
-    let front_y = -wy + fraction * run;
-    let base_z = slope * (front_y + wy);
+    let front_y = start + fraction * run;
+    let base_z = slope * (front_y - start);
     let remaining = rise - base_z;
     // Both valley intersections must lie below the main ridge.
     let wall_h = config.dormer_height.min(remaining * 0.48);
@@ -614,7 +661,7 @@ fn roof_window_part(face: &Polygon, colors: &BuildingColors, config: &BuildingCo
     }
     let width = config.window_width.min(radius * 1.1);
     let height = 1.2_f32.min(radius * 1.1);
-    let along = Vec3::X;
+    let along = (Vec3::X - normal * normal.x).normalize();
     let up = normal.cross(along).normalize();
     let rotation = Quat::from_mat3(&Mat3::from_cols(along, up, normal));
     let mut window = Part::group(
@@ -751,6 +798,33 @@ fn pitch_plane_z(style: RoofStyle, wy: f32, rise: f32, ridge: f32, y: f32) -> f3
             let s = (r * r - y * y).clamp(0.0, f32::INFINITY).sqrt();
             zn + s
         }
+        RoofStyle::Gambrel => {
+            let t = 1.0 - y.abs() / wy;
+            rise * if t <= 0.38 {
+                0.68 * t / 0.38
+            } else {
+                0.68 + 0.32 * (t - 0.38) / 0.62
+            }
+        }
+        RoofStyle::Diamond | RoofStyle::CrossGable => {
+            let mid = if style == RoofStyle::Diamond {
+                0.58
+            } else {
+                1.0
+            };
+            rise * (1.0 - (1.0 - mid) * y.abs() / wy)
+        }
+        RoofStyle::Mansard => {
+            let t = (1.0 - y.abs() / wy).clamp(0.0, 1.0);
+            let lower = 1.0 - MANSARD_INSET;
+            rise * if t <= lower {
+                t / lower * MANSARD_BREAK_HEIGHT
+            } else {
+                MANSARD_BREAK_HEIGHT
+                    + ((t - lower) / (MANSARD_INSET - 0.33)).min(1.0) * (1.0 - MANSARD_BREAK_HEIGHT)
+            }
+        }
+        _ => 0.0,
     }
 }
 
@@ -848,7 +922,7 @@ pub fn roof_part(
             }
         }
         pitched => {
-            let mut faces = roof_faces(
+            let surfaces = roof_faces(
                 pitched,
                 roof_length,
                 roof_width,
@@ -857,15 +931,25 @@ pub fn roof_part(
                 config,
                 ridge,
             );
-            let gable_range = match pitched {
-                RoofStyle::HalfHip => Some(6..8),
-                RoofStyle::HalfHipGable => Some(4..6),
-                RoofStyle::Gable => Some(2..4),
-                RoofStyle::Shed => Some(1..4),
-                _ => None,
-            };
-            if let Some(range) = gable_range {
-                let gables = faces.drain(range).collect();
+            let mut faces = Vec::new();
+            let mut gables = Vec::new();
+            let gable_windows = roof_profiles::has_gable_windows(config);
+            for face in surfaces {
+                if face.normal().z.abs() < 1e-4 && face.points().iter().any(|p| p.z > 1e-4) {
+                    if gable_windows
+                        && let Some((panels, window)) =
+                            roof_profiles::gable_window(&face, colors, config)
+                    {
+                        gables.extend(panels);
+                        roof = roof.child(window);
+                    } else {
+                        gables.push(face);
+                    }
+                } else {
+                    faces.push(face);
+                }
+            }
+            if !gables.is_empty() {
                 roof = roof.child(Part::from_faces(
                     "roof-gables",
                     gables,
@@ -884,9 +968,19 @@ pub fn roof_part(
                 true,
                 config,
             );
+            let canopy_index = roof.children.len();
             roof = roof.child(canopy);
 
-            if dormer {
+            if pitched == RoofStyle::Mansard {
+                roof = roof.child(mansard_dormer(
+                    roof_length,
+                    roof_width,
+                    overhang,
+                    pitch_deg,
+                    colors,
+                    config,
+                ));
+            } else if dormer {
                 let protruding_ok = matches!(
                     pitched,
                     RoofStyle::Gable
@@ -911,7 +1005,18 @@ pub fn roof_part(
 
             if rng.random::<f32>() < config.chimney_probability {
                 let lx = roof_length * 0.5 + overhang;
-                roof = roof.child(chimney_part(pitched, lx, wy, rise, ridge, config));
+                if matches!(
+                    pitched,
+                    RoofStyle::Diamond | RoofStyle::CrossGable | RoofStyle::Mansard
+                ) {
+                    if let Some(chimney) =
+                        roof_profiles::chimney(&roof.children[canopy_index].faces, config)
+                    {
+                        roof = roof.child(chimney);
+                    }
+                } else {
+                    roof = roof.child(chimney_part(pitched, lx, wy, rise, ridge, config));
+                }
             }
         }
     }
@@ -1188,14 +1293,16 @@ mod integrated_dormer_tests {
 // Local ridge runs along X. The shed rises toward +Y, away from its runoff edge.
 fn entrance_roof_spin(style: RoofStyle, entrance: Facade, random_spin: u32) -> u32 {
     match style {
-        RoofStyle::Gable | RoofStyle::HalfHip | RoofStyle::HalfHipGable | RoofStyle::Barrel => {
-            match entrance {
-                Facade::East => 0,
-                Facade::North => 1,
-                Facade::West => 2,
-                Facade::South => 3,
-            }
-        }
+        RoofStyle::Gable
+        | RoofStyle::HalfHip
+        | RoofStyle::HalfHipGable
+        | RoofStyle::Barrel
+        | RoofStyle::Gambrel => match entrance {
+            Facade::East => 0,
+            Facade::North => 1,
+            Facade::West => 2,
+            Facade::South => 3,
+        },
         RoofStyle::Shed => match entrance {
             Facade::North => 0,
             Facade::West => 1,
