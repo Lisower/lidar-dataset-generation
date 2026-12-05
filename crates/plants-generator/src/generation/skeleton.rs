@@ -61,6 +61,9 @@ pub struct PlantSkeleton {
 impl PlantSkeleton {
     /// Построить скелет из конфигурации (детерминированно от seed).
     pub fn build(config: &PlantConfig) -> Self {
+        if config.preset == PlantPreset::Willow {
+            return Self::build_willow(config);
+        }
         if config.preset == PlantPreset::Spruce {
             return Self::build_spruce(config);
         }
@@ -113,8 +116,230 @@ impl PlantSkeleton {
             }
         }
 
+        // У плакучей ивы удлиняем только конечные свисающие побеги.
+        // Чем выше точка крепления над землёй, тем длиннее «коса»;
+        // кончики не должны уходить под поверхность.
+        if config.preset == PlantPreset::Willow {
+            Self::lengthen_willow_curtains(&mut skeleton);
+        }
+
         Self::finish(&mut skeleton);
         skeleton
+    }
+
+    /// Плакучая ива: непрерывная округлая крона, плавные несущие ветви,
+    /// свисающие побеги разной длины с ограничением по высоте над землёй.
+    fn build_willow(config: &PlantConfig) -> Self {
+        let mut rng = config.seed.with_label("willow_skeleton_v4").rng();
+        let mut tree = Self::default();
+        let limit = config.max_branches.max(1);
+        tree.points.push(SkeletonPoint {
+            position: Vec3::ZERO, level: 0, branch_id: 0,
+            radius: 0.40, taper: 1.0, children_count: 0,
+        });
+
+        let trunk_height: f32 = rng.random_range(4.4..=5.0);
+        let trunk_radius: f32 = rng.random_range(0.37..=0.44);
+        let crown_radius: f32 = rng.random_range(5.2..=6.0);
+        let mut trunk_nodes = Vec::new();
+        let mut parent = 0usize;
+        for i in 1..=10usize {
+            let t = i as f32 / 10.0;
+            let pos = Vec3::new(0.08 * (2.2 * t).sin(), 0.06 * t, trunk_height * t);
+            let Some(idx) = Self::willow_add(&mut tree, limit, parent, pos,
+                1, 0, trunk_radius * (1.0 - 0.58 * t)) else { break; };
+            parent = idx;
+            trunk_nodes.push(idx);
+        }
+        if trunk_nodes.len() != 10 {
+            Self::finish(&mut tree);
+            return tree;
+        }
+
+        // Верхушка — невысокая и разветвлённая, без голого вертикального штыря.
+        let top_base = trunk_nodes[9];
+        for b in 0..7usize {
+            let az = std::f32::consts::TAU * b as f32 / 7.0
+                + rng.random_range(-0.23_f32..=0.23_f32);
+            let dir = Vec3::new(az.cos(), az.sin(), 0.0);
+            let base = tree.points[top_base].position;
+            let mut prev = top_base;
+            let reach: f32 = rng.random_range(0.55..=1.35);
+            for step in 1..=5usize {
+                let t = step as f32 / 5.0;
+                let pos = base + dir * (reach * t)
+                    + Vec3::Z * (1.15 * t - 0.25 * t * t);
+                if let Some(idx) = Self::willow_add(&mut tree, limit, prev, pos,
+                    2 + step, 50000 + b, 0.021 * (1.0 - 0.78 * t)) {
+                    prev = idx;
+                }
+            }
+        }
+
+        // Несколько смещённых ярусов перекрывают промежутки при виде сверху.
+        // Крупные ветви не ломаются углами: их координаты задаёт одна гладкая дуга.
+        let tier_counts = [11usize, 12usize, 9usize];
+        let tier_nodes = [5usize, 7usize, 9usize];
+        let tier_scales = [1.00_f32, 0.84_f32, 0.59_f32];
+        let rotation: f32 = rng.random_range(0.0..=std::f32::consts::TAU);
+        let mut branch_serial = 0usize;
+        for tier in 0..3usize {
+            let count = tier_counts[tier];
+            for b in 0..count {
+                let attach_node = (tier_nodes[tier] as i32
+                    + rng.random_range(-1_i32..=1_i32)).clamp(3, 9) as usize;
+                let attach = trunk_nodes[attach_node];
+                let origin = tree.points[attach].position;
+                branch_serial += 1;
+                let az = rotation + std::f32::consts::TAU
+                    * (b as f32 + 0.34 * tier as f32) / count as f32
+                    + rng.random_range(-0.23..=0.23);
+                let radial = Vec3::new(az.cos(), az.sin(), 0.0);
+                let tangent = Vec3::new(-az.sin(), az.cos(), 0.0);
+                let reach = crown_radius * tier_scales[tier]
+                    * rng.random_range(0.80..=1.12);
+                let rise: f32 = rng.random_range(1.15..=1.75);
+                let bend: f32 = rng.random_range(-0.55..=0.55);
+                let mut backbone = Vec::new();
+                let mut prev = attach;
+                for step in 1..=12usize {
+                    let t = step as f32 / 12.0;
+                    let pos = origin + radial * (reach * t)
+                        + tangent * (bend * (std::f32::consts::PI * t).sin())
+                        + Vec3::Z * (rise * (2.0 * t - t * t) - 0.65 * t.powi(3));
+                    // Более быстрое сужение к концам убирает эффект толстых спиц.
+                    let radius = trunk_radius * (0.19 - 0.177 * t)
+                        * (1.0 - 0.15 * tier as f32);
+                    let Some(idx) = Self::willow_add(&mut tree, limit, prev,
+                        pos, 2 + step, branch_serial, radius) else { break; };
+                    backbone.push(idx);
+                    prev = idx;
+                }
+
+                // Боковые ветви заполняют окружность, а не только продолжают
+                // радиальные оси. Пряди растут и с них, и с несущих ветвей.
+                for (k, &anchor) in backbone.iter().enumerate() {
+                    if k < 2 || k > 10 || k % 2 != 0 { continue; }
+                    let base = tree.points[anchor].position;
+                    for sign in [-1.0_f32, 1.0_f32] {
+                        let spread: f32 = rng.random_range(0.65..=1.20);
+                        let direction = (radial * spread.cos()
+                            + tangent * (sign * spread.sin())).normalize();
+                        let length: f32 = rng.random_range(0.65..=1.35)
+                            * (1.0 - 0.035 * k as f32);
+                        let mut secondary = anchor;
+                        let mut secondary_nodes = Vec::new();
+                        for step in 1..=5usize {
+                            let t = step as f32 / 5.0;
+                            let pos = base + direction * (length * t)
+                                + Vec3::Z * (0.22 * t - 0.40 * t * t);
+                            let Some(idx) = Self::willow_add(&mut tree, limit,
+                                secondary, pos, 8 + step,
+                                100000 + branch_serial * 100 + k * 2
+                                    + if sign > 0.0 { 1 } else { 0 },
+                                0.016 * (1.0 - 0.82 * t)) else { break; };
+                            secondary = idx;
+                            secondary_nodes.push(idx);
+                        }
+                        // Не пять одинаковых прядей из одной точки, а три
+                        // разнесённые по длине боковой веточки.
+                        for (strand, &start_idx) in secondary_nodes.iter()
+                            .enumerate().filter(|(i, _)| *i == 1 || *i == 3 || *i == 4) {
+                            let p0 = tree.points[start_idx].position;
+                            let clearance = (p0.z - 0.55).max(0.0);
+                            if clearance < 0.9 { continue; }
+                            let fraction: f32 = rng.random_range(0.48..=0.87);
+                            let drop = (clearance * fraction)
+                                .min(rng.random_range(2.1..=4.9));
+                            let drift: f32 = rng.random_range(0.18..=0.60);
+                            let sway: f32 = rng.random_range(-0.20..=0.20);
+                            let mut last = start_idx;
+                            for step in 1..=11usize {
+                                let t = step as f32 / 11.0;
+                                // В начале побег отходит наружу, далее плавно
+                                // опускается; небольшая боковая кривизна различает косы.
+                                let pos = p0
+                                    + direction * (drift * (1.0 - (1.0 - t).powi(3)))
+                                    + tangent * (sway * (std::f32::consts::PI * t).sin())
+                                    - Vec3::Z * (drop * (t * t * (3.0 - 2.0 * t)));
+                                let Some(idx) = Self::willow_add(&mut tree, limit,
+                                    last, pos, 13 + step,
+                                    1000000 + branch_serial * 1000 + k * 20
+                                        + strand * 2 + if sign > 0.0 { 1 } else { 0 },
+                                    0.0065 * (1.0 - 0.82 * t)) else { break; };
+                                last = idx;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Self::finish(&mut tree);
+        tree
+    }
+
+    /// Добавляет сегмент и поддерживает точный счётчик дочерних ветвей.
+    fn willow_add(tree: &mut Self, limit: usize, parent: usize, pos: Vec3,
+                  level: usize, branch_id: usize, radius: f32) -> Option<usize> {
+        if tree.points.len() >= limit || pos.z < 0.0 { return None; }
+        let idx = tree.points.len();
+        tree.points.push(SkeletonPoint {
+            position: pos, level, branch_id, radius: radius.max(0.001),
+            taper: 0.90, children_count: 0,
+        });
+        tree.segments.push(SkeletonSegment { from: parent, to: idx });
+        tree.points[parent].children_count += 1;
+        Some(idx)
+    }
+
+    /// Удлиняем свисающие кончики ивы с учётом высоты над землёй.
+    /// Изменения детерминированы и не затрагивают другие пресеты.
+    fn lengthen_willow_curtains(skeleton: &mut Self) {
+        const GROUND_GAP: f32 = 0.55;
+        const MIN_ANCHOR_HEIGHT: f32 = 2.0;
+
+        for segment in &skeleton.segments {
+            let parent = skeleton.points[segment.from];
+            let tip = skeleton.points[segment.to];
+            if tip.children_count != 0 || tip.level < 2 {
+                continue;
+            }
+
+            let original_drop = parent.position.z - tip.position.z;
+            if parent.position.z <= MIN_ANCHOR_HEIGHT || original_drop <= 0.10 {
+                continue;
+            }
+
+            // Не превращаем все терминальные побеги в одинаковые занавески.
+            let hash = (segment.to as u32)
+                .wrapping_mul(747_796_405)
+                .wrapping_add(2_891_336_453);
+            let variation = ((hash ^ (hash >> 16)) & 0xffff) as f32 / 65535.0;
+            if variation < 0.30 {
+                continue;
+            }
+
+            let original_length = parent.position.distance(tip.position);
+            let clearance = (tip.position.z - GROUND_GAP).max(0.0);
+            if clearance <= 0.0 {
+                continue;
+            }
+
+            // Высокие ветви получают большее удлинение, низкие — меньшее.
+            // Лимит по длине сохраняет естественную форму тонких побегов.
+            let height_factor = ((parent.position.z - MIN_ANCHOR_HEIGHT) / 16.0)
+                .clamp(0.0, 1.0);
+            let extra = (0.18 + 1.55 * height_factor)
+                * (0.35 + 0.65 * variation);
+            let extra = extra.min(original_length * 0.85).min(clearance);
+
+            let horizontal = tip.position - parent.position;
+            let horizontal = Vec3::new(horizontal.x, horizontal.y, 0.0)
+                .normalize_or_zero();
+            skeleton.points[segment.to].position = tip.position
+                + horizontal * (extra * 0.10)
+                - Vec3::Z * extra;
+        }
     }
 
         /// Специальное построение ели:

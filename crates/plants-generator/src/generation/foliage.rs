@@ -31,7 +31,9 @@ pub struct Foliage {
 
 /// Построить крону растения из скелета (детерминированно от seed).
 pub fn build_foliage(skeleton: &PlantSkeleton, config: &PlantConfig) -> Foliage {
-    if config.preset == PlantPreset::Oak {
+    if config.preset == PlantPreset::Willow {
+        build_willow_leaves(skeleton, config)
+    } else if config.preset == PlantPreset::Oak {
         build_oak_leaves(skeleton, config)
     } else if config.preset == PlantPreset::Spruce {
         build_spruce_needles(skeleton, config)
@@ -1132,6 +1134,66 @@ pub(super) fn build_cactus_needles(skeleton: &PlantSkeleton, _config: &PlantConf
         }
     }
     
+    foliage
+}
+
+/// Узкие листья вдоль свисающих прядей ивы, а не только на концах.
+/// Отдельный поток случайности сохраняет детерминированность генерации.
+fn build_willow_leaves(skeleton: &PlantSkeleton, config: &PlantConfig) -> Foliage {
+    let mut foliage = Foliage::default();
+    let mut rng = config.seed.with_label("willow_foliage_along_strands_v1").rng();
+    let cfg = &config.foliage;
+
+    for segment in &skeleton.segments {
+        let from = skeleton.points[segment.from];
+        let to = skeleton.points[segment.to];
+        // В build_willow свисающие пряди имеют branch_id >= 1000.
+        // Ствол и толстые несущие ветви оставляем без листьев.
+        if to.branch_id < 1000 || to.level < 10 {
+            continue;
+        }
+        let axis = to.position - from.position;
+        let length = axis.length();
+        if length < 0.025 {
+            continue;
+        }
+        let dir = axis / length;
+        let side = {
+            let candidate = dir.cross(Vec3::Z).normalize_or_zero();
+            if candidate.length_squared() < 0.001 { Vec3::X } else { candidate }
+        };
+        // Не более 4 точек крепления на сегмент: сдерживаем FPS.
+        let anchors = ((length / 0.17).ceil() as usize).clamp(1, 5);
+        for i in 0..anchors {
+            let t = (i as f32 + 0.5) / anchors as f32;
+            let center = from.position.lerp(to.position, t);
+            if center.z < 0.18 { continue; }
+            // Парные листья расходятся от оси пряди в разные стороны.
+            for side_sign in [-1.0_f32, 1.0_f32] {
+                if rng.random_range(0.0_f32..1.0_f32) > 0.88 { continue; }
+                let spread = side * side_sign;
+                let outward = (spread * 0.92 + dir * 0.20
+                    + Vec3::Z * rng.random_range(-0.18_f32..=0.05_f32))
+                    .normalize_or_zero();
+                let leaf_len = cfg.length * rng.random_range(0.75_f32..=1.15_f32);
+                let leaf_width = cfg.width * rng.random_range(0.75_f32..=1.10_f32);
+                let tangent = (dir.cross(outward)).normalize_or_zero();
+                let tangent = if tangent.length_squared() < 0.001 { Vec3::Y } else { tangent };
+                let base = center + spread * 0.018;
+                let corners = on_ground([
+                    base + outward * leaf_len,
+                    base + tangent * leaf_width * 0.5,
+                    base - outward * leaf_len * 0.20,
+                    base - tangent * leaf_width * 0.5,
+                ]);
+                foliage.faces.push(Polygon::quad(
+                    corners[0], corners[1], corners[2], corners[3],
+                ));
+                foliage.cloud.extend(corners[..cfg.cloud_points.clamp(1, 4)].iter().copied());
+                foliage.count += 1;
+            }
+        }
+    }
     foliage
 }
 

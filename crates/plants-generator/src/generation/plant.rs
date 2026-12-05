@@ -87,9 +87,15 @@ impl Plant {
                 .branches
                 .get(end.level)
                 .and_then(|lv| lv.get(end.branch_id));
-            let color = end_branch
-                .and_then(|b| b.color)
-                .unwrap_or(config.branch_color);
+            // Willow skeleton uses procedural branch IDs; preset-specific branch
+            // colors at those indices can accidentally turn woody shoots green.
+            let color = if config.preset == PlantPreset::Willow {
+                config.branch_color
+            } else {
+                end_branch
+                    .and_then(|b| b.color)
+                    .unwrap_or(config.branch_color)
+            };
             let bucket = by_color
                 .iter()
                 .position(|(c, _, _)| *c == color)
@@ -312,7 +318,24 @@ impl Plant {
         let point_cloud = root.collect_cloud();
         // Шум облака веток может «нырнуть» на пару миллиметров под землю
         // (z = 0): лишние точки под поверхностью облаку не нужны.
-        let point_cloud = clamp_cloud_to_ground(point_cloud);
+        let mut point_cloud = clamp_cloud_to_ground(point_cloud);
+        // Willow-only deterministic point-cloud decimation. The visual meshes
+        // and leaf count are unaffected; other plant presets are unchanged.
+        if config.preset == PlantPreset::Willow {
+            point_cloud.points = point_cloud.points.into_iter()
+                .enumerate()
+                .filter_map(|(i, point)| {
+                    // Stable index hash avoids a visible every-Nth-point pattern.
+                    let mut h = (i as u32).wrapping_add(0x9E37_79B9);
+                    h ^= h >> 16;
+                    h = h.wrapping_mul(0x7FEB_352D);
+                    h ^= h >> 15;
+                    h = h.wrapping_mul(0x846C_A68B);
+                    h ^= h >> 16;
+                    if h % 100 < 22 { Some(point) } else { None }
+                })
+                .collect();
+        }
 
         let extent = skeleton.ground_radius.max(0.1);
         let occupancy = Occupancy::circle(Vec2::ZERO, extent * 0.9);
