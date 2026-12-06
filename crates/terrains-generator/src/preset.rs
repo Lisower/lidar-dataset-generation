@@ -31,6 +31,8 @@ macro_rules! terrain_presets {
 }
 
 terrain_presets! {
+    Desert => ("desert", "Ровная пустыня", Plain, "nature/dry"),
+    Dunes => ("dunes", "Песчаные дюны", Plain, "nature/dry"),
     Field => ("field", "Поле с редкими деревьями", Plain, "nature/dry"),
     OpenField => ("open-field", "Открытое поле", Plain, "nature/dry"),
     Forest => ("forest", "Лиственный лес", Plain, "nature/dry"),
@@ -233,6 +235,13 @@ impl TerrainPresetData {
                 .collect::<Vec<_>>()
         };
         match preset {
+            Desert | Dunes => {
+                data.sandy_ground = true;
+                data.trees = 0;
+                data.bushes = 0;
+                data.grass = 0;
+                data.grass_settings.density = GrassDensity::None;
+            }
             Field => {
                 data.trees = 2;
                 data.tree_count_range = Some((1, 3));

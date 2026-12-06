@@ -504,3 +504,21 @@ fn every_builtin_terrain_generates_from_its_ron_without_invalid_coordinates() {
         }
     }
 }
+
+#[test]
+fn deserts_are_bare_and_only_dunes_have_high_ridges() {
+    for preset in [TerrainPreset::Desert, TerrainPreset::Dunes] {
+        let scene = generate(preset, Seed::new(17));
+        assert!(scene.sandy_ground);
+        assert!(scene.trees.is_empty() && scene.bushes.is_empty() && scene.grass.is_empty());
+        assert!(scene.landscape.water_cloud.is_empty());
+        let z = &scene.landscape.heightfield.values;
+        let relief = z.iter().copied().fold(f32::MIN, f32::max)
+            - z.iter().copied().fold(f32::MAX, f32::min);
+        if preset == TerrainPreset::Dunes {
+            assert!(relief > 1.5);
+        } else {
+            assert!(relief < 0.5);
+        }
+    }
+}

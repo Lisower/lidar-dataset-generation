@@ -247,6 +247,27 @@ pub fn try_generate_from_data(
     };
     config.seed = landscape_seed;
     config.size_m = 100.0;
+    let preset = TerrainPreset::from_name(&data.name).unwrap_or(TerrainPreset::Custom);
+    if matches!(preset, TerrainPreset::Desert | TerrainPreset::Dunes) {
+        config.noise.amplitude = 0.15;
+    }
+    if preset == TerrainPreset::Dunes {
+        use landscapes_generator::generation::{Profile, StepFeature, TerrainFeature, winding_path};
+
+        let mut rng = landscape_seed.with_label("dunes").rng();
+        let axis = Vec2::from_angle(rng.random_range(0.0..TAU)) * 90.0;
+        // Длинный наветренный склон и короткий подветренный спуск.
+        let mut nodes = Vec::new();
+        for i in -4..=4 {
+            let foot = i as f32 * 22.0;
+            nodes.push((foot, 0.0));
+            nodes.push((foot + 15.0, rng.random_range(2.0..4.0)));
+        }
+        config.features.push(TerrainFeature::Step(StepFeature {
+            curve: winding_path(-axis, axis, 6.0, 3, 32, landscape_seed),
+            profile: Profile::new(nodes, true),
+        }));
+    }
     if data.buildings > 0 {
         config.noise.amplitude = config.noise.amplitude.min(0.20);
     }
@@ -450,7 +471,7 @@ pub fn try_generate_from_data(
     let footprints = map.occupied().to_vec();
     drop(map);
     Ok(TerrainScene {
-        preset: TerrainPreset::from_name(&data.name).unwrap_or(TerrainPreset::Custom),
+        preset,
         seed,
         landscape,
         landscape_name,
