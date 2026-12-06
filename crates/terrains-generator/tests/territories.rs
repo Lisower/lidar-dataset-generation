@@ -251,6 +251,7 @@ fn grass_can_grow_under_canopy_but_not_in_trunks_buildings_or_water() {
 fn streets_are_clear_and_facades_face_the_road() {
     for preset in [
         TerrainPreset::Farm,
+        TerrainPreset::GarageCooperative,
         TerrainPreset::Village,
         TerrainPreset::ResidentialCity,
         TerrainPreset::ApartmentCity,
@@ -266,7 +267,7 @@ fn streets_are_clear_and_facades_face_the_road() {
                 .iter()
                 .min_by(|a, b| a.distance(xy).total_cmp(&b.distance(xy)))
                 .unwrap();
-            let front = if preset == TerrainPreset::Farm {
+            let front = if matches!(preset, TerrainPreset::Farm | TerrainPreset::GarageCooperative) {
                 let wall = house.building.root.children[0].children.iter()
                     .find(|wall| wall.children.iter().any(|part| part.name == "ворота"))
                     .unwrap();

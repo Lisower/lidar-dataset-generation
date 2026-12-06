@@ -56,6 +56,7 @@ terrain_presets! {
     SlopingRiver => ("sloping-river", "Наклонная река", SlopingRiver, "nature/water"),
     Waterfall => ("waterfall", "Водопад с деревьями", Waterfalls, "nature/water"),
     WaterfallOpen => ("waterfall-open", "Водопад без деревьев", Waterfalls, "nature/water"),
+    GarageCooperative => ("garage-cooperative", "Гаражный кооператив", Plain, "anthropogenic"),
     Farm => ("farm", "Ферма с амбарами", Plain, "anthropogenic"),
     Village => ("village", "Деревня", Plain, "anthropogenic"),
     Town => ("town", "Городок", Plain, "anthropogenic"),
@@ -268,6 +269,15 @@ impl TerrainPresetData {
             HillSlope | TerracedSlope => {
                 data.trees = 0;
                 data.bushes = 5;
+            }
+            GarageCooperative => {
+                data.trees = 0;
+                data.bushes = 2;
+                data.buildings = 24;
+                data.building_id = "garage".into();
+                data.placement.settlement = Settlement::Grid;
+                data.placement.setback = 0.5;
+                data.grass_settings.density = GrassDensity::Sparse;
             }
             Farm => {
                 data.trees = 4;
