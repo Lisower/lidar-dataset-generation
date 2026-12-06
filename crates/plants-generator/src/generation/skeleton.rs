@@ -79,6 +79,9 @@ impl PlantSkeleton {
         if config.preset == PlantPreset::Agave {
             return Self::build_agave(config);
         }
+        if config.preset == PlantPreset::Baobab {
+            return Self::build_baobab(config);
+        }
         if config.preset == PlantPreset::Poplar {
             return Self::build_poplar(config);
         }
@@ -355,6 +358,107 @@ impl PlantSkeleton {
                             pos, 2+j, 10000 + branch*40 + k*2 + if sign>0.0 {1} else {0},
                             0.007 * (1.0 - 0.80*t)) else { break; };
                         twig_parent = i;
+                    }
+                }
+            }
+        }
+        Self::finish(&mut tree);
+        tree
+    }
+
+    /// Африканский баобаб: бочкообразный ствол и широкие изогнутые ветви.
+    fn build_baobab(config: &PlantConfig) -> Self {
+        let mut rng = config.seed.with_label("baobab_skeleton_v2").rng();
+        let mut tree = Self::default();
+        let limit = config.max_branches.max(1);
+        let height = rng.random_range(11.0_f32..=13.0_f32);
+        let base_radius = rng.random_range(1.85_f32..=2.30_f32);
+        tree.points.push(SkeletonPoint {
+            position: Vec3::ZERO, level: 0, branch_id: 0,
+            radius: base_radius * 1.18, taper: 1.0, children_count: 0,
+        });
+        let mut trunk = vec![0usize];
+        let mut parent = 0usize;
+        for i in 1..=112usize {
+            let t = i as f32 / 112.0;
+            let z = height * 0.59 * t;
+            let bulge = (std::f32::consts::PI * t).sin().max(0.0);
+            // Smooth root flare: broad transition instead of a sharp skirt near ground.
+            let flare_t = (t / 0.22).clamp(0.0, 1.0);
+            let flare_smooth = flare_t * flare_t * (3.0 - 2.0 * flare_t);
+            let root_flare = 0.27 * (1.0 - flare_smooth);
+            let radius = base_radius * (0.91 + root_flare + 0.22 * bulge - 0.48 * t);
+            let pos = Vec3::new(0.21 * (t * 2.7).sin(), 0.13 * (t * 3.1).sin(), z);
+            let Some(idx) = Self::willow_add(&mut tree, limit, parent, pos, 0, 0, radius)
+                else { break; };
+            // У ствола нет дополнительного сужения каждого сегмента.
+            tree.points[idx].taper = 1.0;
+            trunk.push(idx);
+            parent = idx;
+        }
+        // Несколько толстых рук растут из верхней трети ствола.
+        for arm in 0..10usize {
+            let attach_t = rng.random_range(0.77_f32..=0.99_f32);
+            let anchor = trunk[((trunk.len()-1) as f32 * attach_t).round() as usize];
+            let origin = tree.points[anchor].position;
+            let az = std::f32::consts::TAU * arm as f32 / 10.0
+                + rng.random_range(-0.24_f32..=0.24_f32);
+            let radial = Vec3::new(az.cos(), az.sin(), 0.0);
+            let tangent = Vec3::new(-az.sin(), az.cos(), 0.0);
+            let reach = rng.random_range(4.3_f32..=6.7_f32);
+            let rise = rng.random_range(2.0_f32..=4.6_f32);
+            let sweep = rng.random_range(-0.75_f32..=0.75_f32);
+            let mut prev = anchor;
+            let mut arm_nodes = Vec::new();
+            for j in 1..=12usize {
+                let t = j as f32 / 12.0;
+                let pos = origin + radial * reach * (0.25*t + 0.75*t*t)
+                    + tangent * sweep * (std::f32::consts::PI*t).sin()
+                    + Vec3::Z * (rise * (1.15*t - 0.15*t*t) - 0.35*t*t);
+                let radius = (base_radius * 0.39 * (1.0-t).powf(1.10)).max(0.025);
+                let Some(idx) = Self::willow_add(&mut tree, limit, prev, pos,
+                    1, 100+arm, radius) else { break; };
+                arm_nodes.push(idx);
+                prev = idx;
+            }
+            // Вторичные ветви создают неровную, зонтиковидную крону.
+            for (k, &node) in arm_nodes.iter().enumerate() {
+                if k < 3 || k % 2 == 0 { continue; }
+                let start = tree.points[node].position;
+                for sign in [-1.0_f32, 1.0_f32] {
+                    let direction = (radial * rng.random_range(0.30_f32..=0.75_f32)
+                        + tangent * sign * rng.random_range(0.55_f32..=1.10_f32))
+                        .normalize_or_zero();
+                    let length = rng.random_range(1.2_f32..=2.8_f32);
+                    let mut p = node;
+                    let mut twigs = Vec::new();
+                    for j in 1..=5usize {
+                        let t = j as f32 / 5.0;
+                        let pos = start + direction * length * t
+                            + Vec3::Z * (rng.random_range(0.25_f32..=0.95_f32)*t - 0.20*t*t);
+                        let radius = (0.15 * (1.0-0.90*t)).max(0.006);
+                        let Some(idx) = Self::willow_add(&mut tree, limit, p, pos,
+                            2, 1000+arm*100+k*2+if sign>0.0 {1} else {0}, radius)
+                            else { break; };
+                        twigs.push(idx);
+                        p = idx;
+                    }
+                    for (n, &twig) in twigs.iter().enumerate() {
+                        if n < 1 || n % 2 == 0 { continue; }
+                        let base = tree.points[twig].position;
+                        for side in [-1.0_f32, 1.0_f32] {
+                            let d = (direction * 0.45 + tangent * side * 0.85).normalize_or_zero();
+                            let len = rng.random_range(0.45_f32..=1.0_f32);
+                            let mut prev_tip = twig;
+                            for step in 1..=3usize {
+                                let t = step as f32 / 3.0;
+                                let pos = base + d * len * t + Vec3::Z * (0.18*t-0.10*t*t);
+                                let Some(idx) = Self::willow_add(&mut tree, limit, prev_tip,
+                                    pos, 3+step, 10000+arm*1000+k*20+n*4+if side>0.0 {1} else {0},
+                                    0.016*(1.0-0.75*t)) else { break; };
+                                prev_tip = idx;
+                            }
+                        }
                     }
                 }
             }

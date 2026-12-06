@@ -31,7 +31,9 @@ pub struct Foliage {
 
 /// Построить крону растения из скелета (детерминированно от seed).
 pub fn build_foliage(skeleton: &PlantSkeleton, config: &PlantConfig) -> Foliage {
-    if config.preset == PlantPreset::Willow {
+    if config.preset == PlantPreset::Baobab {
+        build_baobab_leaves(skeleton, config)
+    } else if config.preset == PlantPreset::Willow {
         build_willow_leaves(skeleton, config)
     } else if config.preset == PlantPreset::Poplar {
         build_poplar_leaves(skeleton, config)
@@ -59,6 +61,48 @@ pub fn build_foliage(skeleton: &PlantSkeleton, config: &PlantConfig) -> Foliage 
     } else {
         build_leafy(skeleton, config)
     }
+}
+
+/// Разреженные группы листьев на наружных веточках баобаба.
+fn build_baobab_leaves(skeleton: &PlantSkeleton, config: &PlantConfig) -> Foliage {
+    let mut foliage = Foliage::default();
+    let mut rng = config.seed.with_label("baobab_leaves_v1").rng();
+    let cfg = &config.foliage;
+    for segment in &skeleton.segments {
+        let from = skeleton.points[segment.from];
+        let to = skeleton.points[segment.to];
+        if to.level < 3 { continue; }
+        let axis = to.position - from.position;
+        let length = axis.length();
+        if length < 0.01 { continue; }
+        let dir = axis / length;
+        let side0 = dir.cross(Vec3::Z).normalize_or_zero();
+        let side0 = if side0.length_squared() < 0.01 { Vec3::X } else { side0 };
+        let pitch = dir.cross(side0).normalize_or_zero();
+        for i in 0..4usize {
+            if rng.random_range(0.0_f32..1.0_f32) < 0.22 { continue; }
+            let t = (i as f32 + 0.5) / 4.0;
+            let center = from.position + axis*t;
+            let angle = rng.random_range(0.0_f32..std::f32::consts::TAU);
+            let side = side0*angle.cos() + pitch*angle.sin();
+            let outward = (side*0.75 + dir*0.25 + Vec3::Z*0.25).normalize_or_zero();
+            let tangent = outward.cross(dir).normalize_or_zero();
+            let tangent = if tangent.length_squared() < 0.01 { side0 } else { tangent };
+            let len = cfg.length * rng.random_range(0.85_f32..=1.25_f32);
+            let wid = cfg.width * rng.random_range(0.75_f32..=1.15_f32);
+            let base = center + side * rng.random_range(0.08_f32..=0.22_f32);
+            let [a,b,c,d] = on_ground([
+                base + outward*len,
+                base + tangent*wid*0.5,
+                base - outward*len*0.3,
+                base - tangent*wid*0.5,
+            ]);
+            foliage.faces.push(Polygon::quad(a,b,c,d));
+            foliage.cloud.push(base);
+            foliage.count += 1;
+        }
+    }
+    foliage
 }
 
 /// Листва берёзы: небольшие зелёные пластинки вдоль тонких веточек,

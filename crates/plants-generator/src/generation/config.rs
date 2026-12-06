@@ -72,6 +72,8 @@ pub enum PlantPreset {
     Birch,
     /// Тополь: высокое дерево с широкой кроной.
     Poplar,
+    /// Баобаб: массивный ствол с редкой кроной.
+    Baobab,
     /// Куст: густая листва от самой земли.
     Bush,
     /// Можжевельник: низкий раскидистый хвойный кустарник с густой кроной.
@@ -131,6 +133,7 @@ impl PlantPreset {
             Self::Oak => "дуб",
             Self::Birch => "берёза",
             Self::Poplar => "тополь",
+            Self::Baobab => "баобаб",
             Self::Bush => "куст",
             Self::Juniper => "можжевельник",
             Self::TallGrass => "высокая трава",
@@ -155,7 +158,8 @@ impl PlantPreset {
             | Self::Yucca
             | Self::Oak
             | Self::Birch
-            | Self::Poplar => PlantType::Tree,
+            | Self::Poplar
+            | Self::Baobab => PlantType::Tree,
             Self::CactusSmall | Self::Agave | Self::Bush | Self::Juniper => PlantType::Bush,
             Self::TallGrass | Self::SparseGrass | Self::Wheat | Self::Sunflower | Self::Corn => PlantType::Grass,
         }
@@ -180,6 +184,7 @@ impl PlantPreset {
             Self::Oak => "oak",
             Self::Birch => "birch",
             Self::Poplar => "poplar",
+            Self::Baobab => "baobab",
             Self::Bush => "bush",
             Self::Juniper => "juniper",
             Self::TallGrass => "tall-grass",
@@ -215,6 +220,7 @@ impl PlantPreset {
             "oak" | "дуб" => Some(Self::Oak),
             "birch" | "берёза" | "береза" => Some(Self::Birch),
             "poplar" | "тополь" => Some(Self::Poplar),
+            "baobab" | "баобаб" => Some(Self::Baobab),
             "bush" | "куст" => Some(Self::Bush),
             "juniper" | "можжевельник" => Some(Self::Juniper),
             "tallgrass" | "высокая трава" | "трава" => Some(Self::TallGrass),

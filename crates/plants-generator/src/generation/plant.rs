@@ -66,11 +66,19 @@ impl Plant {
         for segment in &skeleton.segments {
             let p0 = skeleton.points[segment.from].position;
             let p1 = skeleton.points[segment.to].position;
-            let r0 = skeleton.points[segment.to].radius;
+            let r0 = if config.preset == PlantPreset::Baobab && skeleton.points[segment.to].level == 0 {
+                skeleton.points[segment.from].radius
+            } else {
+                skeleton.points[segment.to].radius
+            };
             if r0 <= 1e-4 {
                 continue;
             }
-            let r1 = r0 * skeleton.points[segment.to].taper;
+            let r1 = if config.preset == PlantPreset::Baobab && skeleton.points[segment.to].level == 0 {
+                skeleton.points[segment.to].radius
+            } else {
+                r0 * skeleton.points[segment.to].taper
+            };
             let offset = p1 - p0;
             let height = offset.length();
             if height <= 1e-4 {
@@ -109,7 +117,11 @@ impl Plant {
                     by_color.push((color, Vec::new(), Vec::new()));
                     by_color.len() - 1
                 });
-            let sides = end_branch.map(|b| b.mesh_sides.max(3)).unwrap_or(6);
+            let sides = if config.preset == PlantPreset::Baobab {
+                if end.level == 0 { 24 } else if end.level <= 2 { 12 } else { 6 }
+            } else {
+                end_branch.map(|b| b.mesh_sides.max(3)).unwrap_or(6)
+            };
 
             let (_, faces, cloud) = &mut by_color[bucket];
             if config.preset == PlantPreset::CactusLarge {
@@ -180,6 +192,14 @@ impl Plant {
                     sides,
                     axis,
                 )
+            } else if config.preset == PlantPreset::Baobab && end.level == 0 {
+                // Generate the trunk once, using identical shared ring positions
+                // at each skeleton node. Individual tilted cones left visible gaps.
+                if segment.from == 0 {
+                    baobab_continuous_trunk_polygons(&skeleton, 256)
+                } else {
+                    Vec::new()
+                }
             } else if config.preset == PlantPreset::Oak && end.level == 0 {
                 oak_trunk_polygons(
                     r0,
@@ -192,7 +212,12 @@ impl Plant {
                 cone_side_polygons(r0, r1, height, sides, axis)
             };
             for poly in polygons {
-                faces.push(translate_polygon(&poly, midpoint));
+                if config.preset == PlantPreset::Baobab && end.level == 0 {
+                    // The continuous trunk is already in plant-local coordinates.
+                    faces.push(poly);
+                } else {
+                    faces.push(translate_polygon(&poly, midpoint));
+                }
             }
                         if config.preset == PlantPreset::CactusSmall {
                     cloud.extend(cactus_small_cloud(
@@ -930,6 +955,42 @@ fn oak_trunk_polygons(
     }
 
     polys
+}
+
+/// One continuous baobab trunk. Every adjacent pair of segments uses the
+/// exact same ring coordinates; all rings lie in horizontal planes, so a
+/// leaning centreline cannot open gaps or tilt the ground contact edge.
+/// This changes only the visual surface, not the skeleton or point cloud.
+fn baobab_continuous_trunk_polygons(skeleton: &PlantSkeleton, sides: usize) -> Vec<Polygon> {
+    let mut trunk = vec![0usize];
+    let mut current = 0usize;
+    // Follow the unique level-zero chain, never the side branches.
+    loop {
+        let next = skeleton.segments.iter().find(|s| {
+            s.from == current && skeleton.points[s.to].level == 0
+        });
+        let Some(next) = next else { break; };
+        trunk.push(next.to);
+        current = next.to;
+    }
+    let mut faces = Vec::with_capacity((trunk.len().saturating_sub(1)) * sides);
+    let step = std::f32::consts::TAU / sides as f32;
+    for pair in trunk.windows(2) {
+        let lower = skeleton.points[pair[0]];
+        let upper = skeleton.points[pair[1]];
+        for i in 0..sides {
+            let a = step * i as f32;
+            let b = step * (i + 1) as f32;
+            let na = Vec3::new(a.cos(), a.sin(), 0.0);
+            let nb = Vec3::new(b.cos(), b.sin(), 0.0);
+            let p00 = lower.position + na * lower.radius;
+            let p01 = lower.position + nb * lower.radius;
+            let p11 = upper.position + nb * upper.radius;
+            let p10 = upper.position + na * upper.radius;
+            faces.push(Polygon::quad(p00, p01, p11, p10).oriented((na + nb) * 0.5));
+        }
+    }
+    faces
 }
 
 /// Боковая поверхность И основания усечённого конуса вдоль оси `axis`,

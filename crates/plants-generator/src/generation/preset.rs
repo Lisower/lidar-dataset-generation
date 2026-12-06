@@ -98,6 +98,7 @@ pub fn resolve(preset: PlantPreset, seed: Seed) -> PlantConfig {
             | PlantPreset::Corn
             | PlantPreset::Birch
             | PlantPreset::Poplar
+            | PlantPreset::Baobab 
     ) {
         let mut cfg = from_ron(preset);
         cfg.seed = seed;
@@ -122,7 +123,8 @@ pub fn resolve(preset: PlantPreset, seed: Seed) -> PlantConfig {
         | PlantPreset::Sunflower
         | PlantPreset::Corn
         | PlantPreset::Birch
-        | PlantPreset::Poplar => unreachable!("пресет RON-каталога"),
+        | PlantPreset::Poplar
+        | PlantPreset::Baobab => unreachable!("пресет RON-каталога"),
         PlantPreset::Bush => bush(),
         PlantPreset::TallGrass => tall_grass(),
         PlantPreset::SparseGrass => sparse_grass(),
