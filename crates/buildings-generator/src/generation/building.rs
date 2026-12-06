@@ -286,7 +286,7 @@ impl Building {
                 // вертикали от этажа к этажу. Зоны двери и балкона не
                 // пересекаются, от углов и между собой окна не вплотную.
                 let mut reserved: Vec<(f32, f32)> = Vec::new();
-                if (floor_idx == 0 || tall) && facade == front {
+                if floor_idx == 0 && facade == front {
                     let half = config.door_width * 0.5 + 0.6;
                     reserved.extend(
                         entrance_offsets

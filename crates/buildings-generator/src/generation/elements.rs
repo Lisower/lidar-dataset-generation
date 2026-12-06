@@ -350,10 +350,9 @@ pub fn balcony_part(
     let bw = config.balcony_width;
     let bd = config.balcony_depth;
     // Высота плиты (от низа этажа) и центр ограждения (от центра стены).
-    let slab_z = config.balcony_floor_level - floor_height * 0.5 + 0.06;
-    let railing_z = config.balcony_floor_level - floor_height * 0.5
-        + 0.12
-        + config.balcony_railing_height * 0.5;
+    let slab_z = config.balcony_floor_level - floor_height * 0.5 - 0.06;
+    let railing_z =
+        config.balcony_floor_level - floor_height * 0.5 + config.balcony_railing_height * 0.5;
 
     let slab_size = sized(along_x, bw, bd, 0.12);
     let front_size = sized(along_x, bw, 0.08, config.balcony_railing_height);
@@ -467,8 +466,7 @@ pub fn enclosed_balcony_part(
     let outward = ctx.facade.outward();
     let along = ctx.facade.along();
     let step = facade_step(config);
-    let lower =
-        config.balcony_floor_level - floor_height * 0.5 + 0.12 + config.balcony_railing_height;
+    let lower = config.balcony_floor_level - floor_height * 0.5 + config.balcony_railing_height;
     let upper = floor_height * 0.5 - config.roof_thickness - 0.12;
     // Custom dimensions may leave no space above the railing.
     if upper - lower <= 0.12 || config.balcony_width <= 0.2 || config.balcony_depth <= 0.1 {
@@ -791,6 +789,14 @@ mod optional_canopy_tests {
         };
         let balcony = balcony_part(&ctx, 3.0, Color::WHITE, Color::WHITE, false, &cfg);
         assert!(!balcony.children.iter().any(|c| c.name == "entrance-canopy"));
+        let slab = balcony
+            .children
+            .iter()
+            .find(|p| p.name == "балкон-плита")
+            .unwrap();
+        assert!(
+            (slab.transform.translation.z + 0.06 - (cfg.balcony_floor_level - 1.5)).abs() < 1e-5
+        );
     }
 }
 

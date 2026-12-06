@@ -450,6 +450,7 @@ fn tall_buildings_repeat_upper_floor_layouts() {
 fn multiple_entrances_have_separate_ground_floor_openings() {
     use crate::generation::BuildingPreset;
     let mut counts = std::collections::HashSet::new();
+    let mut window_above_entrance = false;
     for seed in 0..20 {
         let mut cfg = config(seed);
         cfg.preset = BuildingPreset::MultiEntranceApartment;
@@ -474,6 +475,14 @@ fn multiple_entrances_have_separate_ground_floor_openings() {
         assert!(wall.transform.translation.y.abs() > b.size.y * 0.4);
         for (i, door) in doors.iter().enumerate() {
             let x = door.transform.translation.x;
+            window_above_entrance |= b.root.children[1].children.iter().any(|upper| {
+                upper.transform.translation == wall.transform.translation
+                    && upper.children.iter().any(|p| {
+                        p.name == "окно"
+                            && (p.transform.translation.x - x).abs()
+                                < (b.config.window_width + b.config.door_width) * 0.5
+                    })
+            });
             assert!(x.abs() + b.config.door_width < b.size.x * 0.5);
             if i > 0 {
                 assert!(x - doors[i - 1].transform.translation.x > b.config.door_width + 1.0);
@@ -494,6 +503,7 @@ fn multiple_entrances_have_separate_ground_floor_openings() {
             }
         }
     }
+    assert!(window_above_entrance);
     assert_eq!(counts, [2, 3, 4].into_iter().collect());
     let preset: BuildingConfig = ron::from_str(include_str!(
         "../../../presets/buildings/multi-storey/multi-entrance/config.ron"
