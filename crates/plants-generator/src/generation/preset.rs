@@ -93,6 +93,8 @@ pub fn resolve(preset: PlantPreset, seed: Seed) -> PlantConfig {
             | PlantPreset::Agave
             | PlantPreset::Oak
             | PlantPreset::Juniper
+            | PlantPreset::YellowGrass
+            | PlantPreset::YellowGreenGrass
             | PlantPreset::Wheat
             | PlantPreset::Sunflower
             | PlantPreset::Corn
@@ -116,6 +118,8 @@ pub fn resolve(preset: PlantPreset, seed: Seed) -> PlantConfig {
         | PlantPreset::Agave
         | PlantPreset::Oak
         | PlantPreset::Juniper
+        | PlantPreset::YellowGrass
+        | PlantPreset::YellowGreenGrass
         | PlantPreset::Wheat
         | PlantPreset::Sunflower
         | PlantPreset::Corn => unreachable!("пресет RON-каталога"),
