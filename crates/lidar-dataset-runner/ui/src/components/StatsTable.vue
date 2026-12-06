@@ -128,13 +128,20 @@ const hiddenErrors = computed(() => props.report?.errors.slice(5) ?? []);
               <td v-for="code in classCodes" :key="code" class="numeric">
                 {{ formatPoints(report.totals.byClass[String(code)] ?? 0) }}
               </td>
-              <td></td>
+              <td class="objects">{{ objectSummaryText(report.totals.objects) }}</td>
               <td class="file">{{ formatBytes(report.totals.bytes) }}</td>
               <td class="numeric">{{ formatDuration(report.totals.elapsedMs) }}</td>
             </tr>
           </tbody>
         </table>
       </div>
+
+      <details v-if="report.totals.scenes">
+        <summary>Распределение по пресетам</summary>
+        <ul>
+          <li v-for="(count, id) in report.totals.presets" :key="id">{{ id }} — {{ count }}</li>
+        </ul>
+      </details>
 
       <p v-if="report.cancelled" class="cancelled">
         Запуск остановлен: сохранены только готовые сцены

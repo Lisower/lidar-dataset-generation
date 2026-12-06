@@ -91,6 +91,12 @@ pub struct Totals {
     pub points: u64,
     /// Код класса → точек.
     pub by_class: BTreeMap<u8, u64>,
+    /// Запрошенные и размещённые объекты по видам.
+    #[serde(default)]
+    pub objects: BTreeMap<String, ObjectCounts>,
+    /// Число сцен ландшафта и размещённых объектов по категории и id пресета.
+    #[serde(default)]
+    pub presets: BTreeMap<String, u32>,
     /// Суммарный размер файлов, байт.
     pub bytes: u64,
     /// Время запуска, мс.
@@ -104,6 +110,11 @@ impl Totals {
         self.points += stats.points;
         for (code, count) in &stats.by_class {
             *self.by_class.entry(*code).or_insert(0) += count;
+        }
+        for (kind, counts) in &stats.objects {
+            let total = self.objects.entry(kind.clone()).or_default();
+            total.requested += counts.requested;
+            total.placed += counts.placed;
         }
         self.bytes += stats.bytes;
     }

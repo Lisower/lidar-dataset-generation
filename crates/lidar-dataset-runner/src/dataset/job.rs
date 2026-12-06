@@ -94,6 +94,15 @@ pub fn run_batch(
         }
     }
 
+    if totals.scenes > 0 {
+        totals.presets.insert(format!("landscapes/{}", recipe.landscape), totals.scenes);
+        for kind in super::recipe::ElementKind::ALL {
+            if let Some(spec) = super::scene::element(recipe, kind) {
+                let key = format!("{}/{}", kind.category(), spec.preset_id);
+                *totals.presets.entry(key).or_default() += totals.objects[kind.key()].placed;
+            }
+        }
+    }
     totals.elapsed_ms = started.elapsed().as_millis() as u64;
 
     let report = RunReport {
@@ -289,6 +298,11 @@ mod tests {
         let report = run_batch(&catalog, &recipe, &options(dir.clone(), "demo"), &mut |_| {});
         assert!(report.errors.is_empty(), "{:?}", report.errors);
         assert_eq!(report.scenes.len(), 2);
+        assert_eq!(report.totals.presets["landscapes/plain"], 2);
+        assert_eq!(report.totals.objects["building"].requested, 4);
+        let placed: u32 = report.scenes.iter().map(|s| s.objects["building"].placed).sum();
+        assert_eq!(report.totals.presets["buildings/rectangular"], placed);
+        assert_eq!(report.totals.objects["building"].placed, placed);
         for index in [0u32, 1] {
             assert!(dir.join(format!("scene-{index:04}.xyz")).is_file());
             assert!(dir.join(format!("scene-{index:04}.stats.json")).is_file());

@@ -36,7 +36,10 @@ const report: RunReport = {
   },
   resolved: {},
   scenes: [scene(0), scene(1)],
-  totals: { scenes: 2, points: 2000, byClass: { "2": 1400, "6": 600 }, bytes: 4096, elapsedMs: 1800 },
+  totals: {
+    objects: { building: { requested: 4, placed: 3 } },
+    presets: { "buildings/rectangular": 3 },
+    scenes: 2, points: 2000, byClass: { "2": 1400, "6": 600 }, bytes: 4096, elapsedMs: 1800 },
   errors: [],
   cancelled: false,
 };
@@ -64,6 +67,8 @@ describe("StatsTable", () => {
 
   it("keeps the totals row out of the click target", () => {
     const wrapper = mount(StatsTable, { props: { report, classes } });
+    expect(wrapper.find("tbody tr.totals").text()).toContain("3 из 4");
+    expect(wrapper.find("details").text()).toContain("buildings/rectangular — 3");
     expect(wrapper.find("tbody tr.totals").attributes("role")).toBeUndefined();
   });
 });
