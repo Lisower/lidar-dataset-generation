@@ -56,6 +56,7 @@ terrain_presets! {
     SlopingRiver => ("sloping-river", "Наклонная река", SlopingRiver, "nature/water"),
     Waterfall => ("waterfall", "Водопад с деревьями", Waterfalls, "nature/water"),
     WaterfallOpen => ("waterfall-open", "Водопад без деревьев", Waterfalls, "nature/water"),
+    Farm => ("farm", "Ферма с амбарами", Plain, "anthropogenic"),
     Village => ("village", "Деревня", Plain, "anthropogenic"),
     Town => ("town", "Городок", Plain, "anthropogenic"),
     SkyscraperCity => ("skyscraper-city", "Город с небоскрёбами", Plain, "anthropogenic"),
@@ -267,6 +268,14 @@ impl TerrainPresetData {
             HillSlope | TerracedSlope => {
                 data.trees = 0;
                 data.bushes = 5;
+            }
+            Farm => {
+                data.trees = 4;
+                data.bushes = 6;
+                data.buildings = 4;
+                data.building_id = "barn".into();
+                data.placement.settlement = Settlement::Village;
+                data.placement.setback = 3.0;
             }
             SkyscraperCity => {
                 data.trees = 2;

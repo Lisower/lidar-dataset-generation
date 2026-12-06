@@ -250,6 +250,7 @@ fn grass_can_grow_under_canopy_but_not_in_trunks_buildings_or_water() {
 #[test]
 fn streets_are_clear_and_facades_face_the_road() {
     for preset in [
+        TerrainPreset::Farm,
         TerrainPreset::Village,
         TerrainPreset::ResidentialCity,
         TerrainPreset::ApartmentCity,
@@ -265,7 +266,15 @@ fn streets_are_clear_and_facades_face_the_road() {
                 .iter()
                 .min_by(|a, b| a.distance(xy).total_cmp(&b.distance(xy)))
                 .unwrap();
-            let forward = Vec2::new(house.rotation.sin(), -house.rotation.cos());
+            let front = if preset == TerrainPreset::Farm {
+                let wall = house.building.root.children[0].children.iter()
+                    .find(|wall| wall.children.iter().any(|part| part.name == "ворота"))
+                    .unwrap();
+                wall.transform.translation.truncate().normalize()
+            } else {
+                -Vec2::Y
+            };
+            let forward = Vec2::from_angle(house.rotation).rotate(front);
             assert!(forward.dot((road.nearest(xy) - xy).normalize()) > 0.98);
             for road in &generated.roads {
                 assert!(

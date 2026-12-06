@@ -156,6 +156,7 @@ fn buildings(items: Vec<Candidate>) -> Result<Vec<(Candidate, BuildingConfig)>, 
                         "annex" => BuildingPreset::WithAnnex,
                         "l-shaped" => BuildingPreset::LShaped,
                         "apartment-block" => BuildingPreset::ApartmentBlock,
+                        "barn" => BuildingPreset::Barn,
                         "skyscraper" => BuildingPreset::Skyscraper,
                         id => return Err(format!("Неизвестный пресет здания '{id}'")),
                     };
@@ -317,6 +318,15 @@ pub fn try_generate_from_data(
         for _ in 0..250 {
             let (xy, rotation) = house_candidate(data, &roads, radius, &mut house_rng);
             if let Some(object) = map.try_place(xy, rules) {
+                // Ворота хозпостройки могут быть на любом коротком торце.
+                let rotation = if building.config.preset.is_outbuilding() && !roads.is_empty() {
+                    let wall = building.root.children[0].children.iter()
+                        .find(|wall| wall.children.iter().any(|part| part.name == "ворота"))
+                        .expect("у хозпостройки есть ворота");
+                    rotation - FRAC_PI_2 - wall.transform.translation.truncate().to_angle()
+                } else {
+                    rotation
+                };
                 placed_buildings.push(PlacedBuilding {
                     position: object.position,
                     rotation,
@@ -570,7 +580,7 @@ fn house_candidate(
     };
     let xy = road.start.lerp(road.end, rng.random_range(0.08..0.92))
         + normal * (road.width * 0.5 + radius + data.placement.setback + jitter);
-    // All existing building generators place their entrance on the local south facade (-Y).
+    // Базовый поворот рассчитан для входа на южном фасаде (-Y).
     // Face the nearest road: a house placed along one road can be closer to
     // another one, especially near intersections.
     let nearest = roads
