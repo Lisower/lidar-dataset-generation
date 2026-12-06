@@ -130,6 +130,26 @@ pub struct SceneError {
     pub message: String,
 }
 
+/// Относительные пути к облакам успешно записанных сцен.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DatasetSplit {
+    pub train: Vec<String>,
+    pub validation: Vec<String>,
+}
+
+impl DatasetSplit {
+    pub fn from_scenes(scenes: &[SceneStats], seed: u64) -> Self {
+        use rand::seq::SliceRandom;
+
+        let mut train: Vec<_> = scenes.iter().map(|scene| scene.file.clone()).collect();
+        train.shuffle(&mut generation_core::Seed::new(seed).with_label("split").rng());
+        // Около 20% на проверку. Единственная сцена остаётся в обучении.
+        let count = if train.len() < 2 { 0 } else { ((train.len() + 2) / 5).max(1) };
+        let validation = train.split_off(train.len() - count);
+        Self { train, validation }
+    }
+}
+
 /// Отчёт о запуске.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -144,6 +164,9 @@ pub struct RunReport {
     pub resolved: BTreeMap<String, String>,
     /// Статистика записанных сцен.
     pub scenes: Vec<SceneStats>,
+    /// Разбиение по целым сценам без копирования облаков.
+    #[serde(default)]
+    pub split: DatasetSplit,
     /// Итоги по запуску.
     pub totals: Totals,
     /// Ошибки сцен.

@@ -36,6 +36,7 @@ const report: RunReport = {
   },
   resolved: {},
   scenes: [scene(0), scene(1)],
+  split: { train: [scene(0).file], validation: [scene(1).file] },
   totals: {
     objects: { building: { requested: 4, placed: 3 } },
     presets: { "buildings/rectangular": 3 },
@@ -55,6 +56,8 @@ describe("StatsTable", () => {
     const wrapper = mount(StatsTable, { props: { report, classes } });
     const rows = wrapper.findAll("tbody tr.scene-row");
     expect(rows).toHaveLength(2);
+    expect(rows[0].text()).toContain("Обучение");
+    expect(rows[1].text()).toContain("Проверка");
     await rows[1].trigger("click");
     expect(wrapper.emitted("select-scene")?.[0]).toEqual([1]);
   });

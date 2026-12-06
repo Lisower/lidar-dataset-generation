@@ -74,6 +74,10 @@ const hiddenErrors = computed(() => props.report?.errors.slice(5) ?? []);
         }}
       </p>
 
+      <p v-if="report.totals.scenes" class="note">
+        Обучение — {{ report.split.train.length }}, проверка — {{ report.split.validation.length }}.
+        Списки файлов сохранены в run.json.
+      </p>
       <div class="table-scroll">
         <table>
           <thead>
@@ -117,7 +121,8 @@ const hiddenErrors = computed(() => props.report?.errors.slice(5) ?? []);
                 {{ objects(row) }}
               </td>
               <td class="file">
-                {{ row.file }} <span class="muted">({{ formatBytes(row.bytes) }})</span>
+                {{ row.file }}
+                <span class="muted">{{ report.split.validation.includes(row.file) ? "Проверка" : "Обучение" }}</span> <span class="muted">({{ formatBytes(row.bytes) }})</span>
               </td>
               <td class="numeric">{{ formatDuration(row.elapsedMs) }}</td>
             </tr>

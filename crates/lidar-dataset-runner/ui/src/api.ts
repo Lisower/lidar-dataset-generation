@@ -101,6 +101,7 @@ export interface RunReport {
   recipe: Recipe;
   resolved: Record<string, string>;
   scenes: SceneStats[];
+  split: { train: string[]; validation: string[] };
   totals: Totals;
   errors: SceneError[];
   cancelled: boolean;
