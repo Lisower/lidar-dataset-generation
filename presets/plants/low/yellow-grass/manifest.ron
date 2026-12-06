@@ -1,0 +1,6 @@
+(
+    id: "yellow-grass",
+    name: "жёлтая трава",
+    description: "",
+    kind: "yellow-grass",
+)

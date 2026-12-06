@@ -301,10 +301,16 @@ fn palms_have_bare_trunk_and_top_crown() {
 
 #[test]
 fn grass_tuft_has_blades_and_cloud() {
-    for preset in [PlantPreset::TallGrass, PlantPreset::SparseGrass] {
+    for preset in [
+        PlantPreset::TallGrass,
+        PlantPreset::SparseGrass,
+        PlantPreset::YellowGrass,
+        PlantPreset::YellowGreenGrass,
+    ] {
         for seed in 0..4u64 {
             let config: PlantConfig = resolve(preset, Seed::new(seed));
             let tuft = crate::generation::generate_tuft(&config, Seed::new(seed).with_label("t"));
+            assert_eq!(tuft.part.color, config.grass.color);
             assert!(tuft.blade_count > 0);
             assert!(!tuft.part.faces.is_empty());
             assert!(!tuft.point_cloud.is_empty());
