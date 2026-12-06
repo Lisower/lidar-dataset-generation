@@ -94,6 +94,15 @@ pub fn run_batch(
         }
     }
 
+    if totals.scenes > 0 {
+        totals.presets.insert(format!("landscapes/{}", recipe.landscape), totals.scenes);
+        for kind in super::recipe::ElementKind::ALL {
+            if let Some(spec) = super::scene::element(recipe, kind) {
+                let key = format!("{}/{}", kind.category(), spec.preset_id);
+                *totals.presets.entry(key).or_default() += totals.objects[kind.key()].placed;
+            }
+        }
+    }
     totals.elapsed_ms = started.elapsed().as_millis() as u64;
 
     let report = RunReport {
@@ -101,6 +110,7 @@ pub fn run_batch(
         output_dir: options.output_dir.to_string_lossy().into_owned(),
         recipe: recipe.clone(),
         resolved: resolved_presets(catalog, recipe),
+        split: super::stats::DatasetSplit::from_scenes(&scenes, recipe.seed),
         scenes,
         totals,
         errors,
@@ -189,6 +199,9 @@ mod tests {
             seen.push((e.scenes_done, e.points_total))
         });
         assert_eq!(seen.len(), 2);
+        assert_eq!(report.split.train.len(), 1);
+        assert_eq!(report.split.validation.len(), 1);
+        assert_ne!(report.split.train, report.split.validation);
         assert!(seen[1].0 == 2 && seen[1].1 >= seen[0].1);
         assert_eq!(report.scenes.len(), 2);
         assert!(
@@ -221,6 +234,8 @@ mod tests {
             &mut |_| flag_in_cb.store(true, Ordering::Relaxed),
         );
         assert!(report.cancelled);
+        assert_eq!(report.split.train, ["scene-0000.xyz"]);
+        assert!(report.split.validation.is_empty());
         assert_eq!(report.scenes.len(), 1);
         assert!(dir.join("scene-0000.xyz").is_file());
         assert!(!dir.join("scene-0001.xyz").exists() && !dir.join("scene-0002.xyz").exists());
@@ -236,6 +251,7 @@ mod tests {
         let report = run_batch(&catalog, &tiny_recipe(2), &options(dir.clone(), "fail"), &mut |_| {});
         assert_eq!(report.errors.len(), 2);
         assert!(report.scenes.is_empty());
+        assert!(report.split.train.is_empty() && report.split.validation.is_empty());
         assert!(!report.cancelled);
         assert!(dir.join("run.json").is_file());
         let _ = std::fs::remove_dir_all(&dir);
@@ -289,6 +305,11 @@ mod tests {
         let report = run_batch(&catalog, &recipe, &options(dir.clone(), "demo"), &mut |_| {});
         assert!(report.errors.is_empty(), "{:?}", report.errors);
         assert_eq!(report.scenes.len(), 2);
+        assert_eq!(report.totals.presets["landscapes/plain"], 2);
+        assert_eq!(report.totals.objects["building"].requested, 4);
+        let placed: u32 = report.scenes.iter().map(|s| s.objects["building"].placed).sum();
+        assert_eq!(report.totals.presets["buildings/rectangular"], placed);
+        assert_eq!(report.totals.objects["building"].placed, placed);
         for index in [0u32, 1] {
             assert!(dir.join(format!("scene-{index:04}.xyz")).is_file());
             assert!(dir.join(format!("scene-{index:04}.stats.json")).is_file());

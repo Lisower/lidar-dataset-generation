@@ -171,7 +171,7 @@ fn building_config(catalog: &Catalog, id: &str) -> Result<BuildingConfig, Runner
 }
 
 /// Элемент рецепта нужного вида с ненулевым количеством.
-fn element(recipe: &Recipe, kind: ElementKind) -> Option<&ElementSpec> {
+pub(super) fn element(recipe: &Recipe, kind: ElementKind) -> Option<&ElementSpec> {
     recipe
         .elements
         .iter()

@@ -91,6 +91,12 @@ pub struct Totals {
     pub points: u64,
     /// Код класса → точек.
     pub by_class: BTreeMap<u8, u64>,
+    /// Запрошенные и размещённые объекты по видам.
+    #[serde(default)]
+    pub objects: BTreeMap<String, ObjectCounts>,
+    /// Число сцен ландшафта и размещённых объектов по категории и id пресета.
+    #[serde(default)]
+    pub presets: BTreeMap<String, u32>,
     /// Суммарный размер файлов, байт.
     pub bytes: u64,
     /// Время запуска, мс.
@@ -105,6 +111,11 @@ impl Totals {
         for (code, count) in &stats.by_class {
             *self.by_class.entry(*code).or_insert(0) += count;
         }
+        for (kind, counts) in &stats.objects {
+            let total = self.objects.entry(kind.clone()).or_default();
+            total.requested += counts.requested;
+            total.placed += counts.placed;
+        }
         self.bytes += stats.bytes;
     }
 }
@@ -117,6 +128,26 @@ pub struct SceneError {
     pub index: u32,
     /// Текст ошибки.
     pub message: String,
+}
+
+/// Относительные пути к облакам успешно записанных сцен.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DatasetSplit {
+    pub train: Vec<String>,
+    pub validation: Vec<String>,
+}
+
+impl DatasetSplit {
+    pub fn from_scenes(scenes: &[SceneStats], seed: u64) -> Self {
+        use rand::seq::SliceRandom;
+
+        let mut train: Vec<_> = scenes.iter().map(|scene| scene.file.clone()).collect();
+        train.shuffle(&mut generation_core::Seed::new(seed).with_label("split").rng());
+        // Около 20% на проверку. Единственная сцена остаётся в обучении.
+        let count = if train.len() < 2 { 0 } else { ((train.len() + 2) / 5).max(1) };
+        let validation = train.split_off(train.len() - count);
+        Self { train, validation }
+    }
 }
 
 /// Отчёт о запуске.
@@ -133,6 +164,9 @@ pub struct RunReport {
     pub resolved: BTreeMap<String, String>,
     /// Статистика записанных сцен.
     pub scenes: Vec<SceneStats>,
+    /// Разбиение по целым сценам без копирования облаков.
+    #[serde(default)]
+    pub split: DatasetSplit,
     /// Итоги по запуску.
     pub totals: Totals,
     /// Ошибки сцен.

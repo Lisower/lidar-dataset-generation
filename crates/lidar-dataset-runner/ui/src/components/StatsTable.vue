@@ -74,6 +74,10 @@ const hiddenErrors = computed(() => props.report?.errors.slice(5) ?? []);
         }}
       </p>
 
+      <p v-if="report.totals.scenes" class="note">
+        Обучение — {{ report.split.train.length }}, проверка — {{ report.split.validation.length }}.
+        Списки файлов сохранены в run.json.
+      </p>
       <div class="table-scroll">
         <table>
           <thead>
@@ -117,7 +121,8 @@ const hiddenErrors = computed(() => props.report?.errors.slice(5) ?? []);
                 {{ objects(row) }}
               </td>
               <td class="file">
-                {{ row.file }} <span class="muted">({{ formatBytes(row.bytes) }})</span>
+                {{ row.file }}
+                <span class="muted">{{ report.split.validation.includes(row.file) ? "Проверка" : "Обучение" }}</span> <span class="muted">({{ formatBytes(row.bytes) }})</span>
               </td>
               <td class="numeric">{{ formatDuration(row.elapsedMs) }}</td>
             </tr>
@@ -128,13 +133,20 @@ const hiddenErrors = computed(() => props.report?.errors.slice(5) ?? []);
               <td v-for="code in classCodes" :key="code" class="numeric">
                 {{ formatPoints(report.totals.byClass[String(code)] ?? 0) }}
               </td>
-              <td></td>
+              <td class="objects">{{ objectSummaryText(report.totals.objects) }}</td>
               <td class="file">{{ formatBytes(report.totals.bytes) }}</td>
               <td class="numeric">{{ formatDuration(report.totals.elapsedMs) }}</td>
             </tr>
           </tbody>
         </table>
       </div>
+
+      <details v-if="report.totals.scenes">
+        <summary>Распределение по пресетам</summary>
+        <ul>
+          <li v-for="(count, id) in report.totals.presets" :key="id">{{ id }} — {{ count }}</li>
+        </ul>
+      </details>
 
       <p v-if="report.cancelled" class="cancelled">
         Запуск остановлен: сохранены только готовые сцены

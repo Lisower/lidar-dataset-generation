@@ -81,6 +81,8 @@ export interface ProgressEvent {
 }
 
 export interface Totals {
+  objects: Record<string, ObjectCounts>;
+  presets: Record<string, number>;
   scenes: number;
   points: number;
   byClass: Record<string, number>;
@@ -99,6 +101,7 @@ export interface RunReport {
   recipe: Recipe;
   resolved: Record<string, string>;
   scenes: SceneStats[];
+  split: { train: string[]; validation: string[] };
   totals: Totals;
   errors: SceneError[];
   cancelled: boolean;
