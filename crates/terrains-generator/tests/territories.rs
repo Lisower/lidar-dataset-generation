@@ -55,6 +55,8 @@ fn all_catalogue_configs_load_and_references_resolve() {
 }
 #[test]
 fn old_config_and_new_custom_names_work() {
+    assert_eq!(TerrainPreset::from_name("town"), Some(TerrainPreset::ApartmentCity));
+    assert_eq!(TerrainPreset::from_name("Городок"), Some(TerrainPreset::Town));
     let text = r#"(name:"custom-meadow", landscape_id:"plain", tree_id:"deciduous-tree", bush_id:"bush", grass_id:"sparse-grass", building_id:"", trees:0, bushes:0, grass:5, buildings:0)"#;
     let data: TerrainPresetData = ron::from_str(text).unwrap();
     let scene = try_generate_from_data(&data, Seed::new(6), Some(&root())).unwrap();
@@ -250,6 +252,8 @@ fn grass_can_grow_under_canopy_but_not_in_trunks_buildings_or_water() {
 #[test]
 fn streets_are_clear_and_facades_face_the_road() {
     for preset in [
+        TerrainPreset::Farm,
+        TerrainPreset::GarageCooperative,
         TerrainPreset::Village,
         TerrainPreset::ResidentialCity,
         TerrainPreset::ApartmentCity,
@@ -265,7 +269,15 @@ fn streets_are_clear_and_facades_face_the_road() {
                 .iter()
                 .min_by(|a, b| a.distance(xy).total_cmp(&b.distance(xy)))
                 .unwrap();
-            let forward = Vec2::new(house.rotation.sin(), -house.rotation.cos());
+            let front = if matches!(preset, TerrainPreset::Farm | TerrainPreset::GarageCooperative) {
+                let wall = house.building.root.children[0].children.iter()
+                    .find(|wall| wall.children.iter().any(|part| part.name == "ворота"))
+                    .unwrap();
+                wall.transform.translation.truncate().normalize()
+            } else {
+                -Vec2::Y
+            };
+            let forward = Vec2::from_angle(house.rotation).rotate(front);
             assert!(forward.dot((road.nearest(xy) - xy).normalize()) > 0.98);
             for road in &generated.roads {
                 assert!(
@@ -501,6 +513,24 @@ fn every_builtin_terrain_generates_from_its_ron_without_invalid_coordinates() {
                 "{}",
                 preset.name()
             );
+        }
+    }
+}
+
+#[test]
+fn deserts_are_bare_and_only_dunes_have_high_ridges() {
+    for preset in [TerrainPreset::Desert, TerrainPreset::Dunes] {
+        let scene = generate(preset, Seed::new(17));
+        assert!(scene.sandy_ground);
+        assert!(scene.trees.is_empty() && scene.bushes.is_empty() && scene.grass.is_empty());
+        assert!(scene.landscape.water_cloud.is_empty());
+        let z = &scene.landscape.heightfield.values;
+        let relief = z.iter().copied().fold(f32::MIN, f32::max)
+            - z.iter().copied().fold(f32::MAX, f32::min);
+        if preset == TerrainPreset::Dunes {
+            assert!(relief > 1.5);
+        } else {
+            assert!(relief < 0.5);
         }
     }
 }

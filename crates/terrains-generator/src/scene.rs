@@ -156,6 +156,8 @@ fn buildings(items: Vec<Candidate>) -> Result<Vec<(Candidate, BuildingConfig)>, 
                         "annex" => BuildingPreset::WithAnnex,
                         "l-shaped" => BuildingPreset::LShaped,
                         "apartment-block" => BuildingPreset::ApartmentBlock,
+                        "garage" => BuildingPreset::Garage,
+                        "barn" => BuildingPreset::Barn,
                         "skyscraper" => BuildingPreset::Skyscraper,
                         id => return Err(format!("Неизвестный пресет здания '{id}'")),
                     };
@@ -247,6 +249,27 @@ pub fn try_generate_from_data(
     };
     config.seed = landscape_seed;
     config.size_m = 100.0;
+    let preset = TerrainPreset::from_name(&data.name).unwrap_or(TerrainPreset::Custom);
+    if matches!(preset, TerrainPreset::Desert | TerrainPreset::Dunes) {
+        config.noise.amplitude = 0.15;
+    }
+    if preset == TerrainPreset::Dunes {
+        use landscapes_generator::generation::{Profile, StepFeature, TerrainFeature, winding_path};
+
+        let mut rng = landscape_seed.with_label("dunes").rng();
+        let axis = Vec2::from_angle(rng.random_range(0.0..TAU)) * 90.0;
+        // Длинный наветренный склон и короткий подветренный спуск.
+        let mut nodes = Vec::new();
+        for i in -4..=4 {
+            let foot = i as f32 * 22.0;
+            nodes.push((foot, 0.0));
+            nodes.push((foot + 15.0, rng.random_range(2.0..4.0)));
+        }
+        config.features.push(TerrainFeature::Step(StepFeature {
+            curve: winding_path(-axis, axis, 6.0, 3, 32, landscape_seed),
+            profile: Profile::new(nodes, true),
+        }));
+    }
     if data.buildings > 0 {
         config.noise.amplitude = config.noise.amplitude.min(0.20);
     }
@@ -296,6 +319,15 @@ pub fn try_generate_from_data(
         for _ in 0..250 {
             let (xy, rotation) = house_candidate(data, &roads, radius, &mut house_rng);
             if let Some(object) = map.try_place(xy, rules) {
+                // Ворота хозпостройки могут быть на любом коротком торце.
+                let rotation = if building.config.preset.is_outbuilding() && !roads.is_empty() {
+                    let wall = building.root.children[0].children.iter()
+                        .find(|wall| wall.children.iter().any(|part| part.name == "ворота"))
+                        .expect("у хозпостройки есть ворота");
+                    rotation - FRAC_PI_2 - wall.transform.translation.truncate().to_angle()
+                } else {
+                    rotation
+                };
                 placed_buildings.push(PlacedBuilding {
                     position: object.position,
                     rotation,
@@ -450,7 +482,7 @@ pub fn try_generate_from_data(
     let footprints = map.occupied().to_vec();
     drop(map);
     Ok(TerrainScene {
-        preset: TerrainPreset::from_name(&data.name).unwrap_or(TerrainPreset::Custom),
+        preset,
         seed,
         landscape,
         landscape_name,
@@ -549,7 +581,7 @@ fn house_candidate(
     };
     let xy = road.start.lerp(road.end, rng.random_range(0.08..0.92))
         + normal * (road.width * 0.5 + radius + data.placement.setback + jitter);
-    // All existing building generators place their entrance on the local south facade (-Y).
+    // Базовый поворот рассчитан для входа на южном фасаде (-Y).
     // Face the nearest road: a house placed along one road can be closer to
     // another one, especially near intersections.
     let nearest = roads

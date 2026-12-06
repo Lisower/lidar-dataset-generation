@@ -21,6 +21,7 @@ macro_rules! terrain_presets {
                     .or_else(|| match lower.as_str() {
                         "slope" | "склон" => Some(Self::HillSlope), "terraces" | "террасы" => Some(Self::TerracedSlope),
                         "река" | "речка" => Some(Self::River), "shore" | "побережье" => Some(Self::Coast),
+                        "town" | "городок" => Some(Self::ApartmentCity),
                         "село" => Some(Self::Village), "избушка" => Some(Self::ForestCabin),
                         "поле" => Some(Self::Field), "лес" => Some(Self::Forest), "пруд" => Some(Self::Pond), "водопад" => Some(Self::Waterfall),
                         "наклонная-речка" => Some(Self::SlopingRiver), _ => None,
@@ -31,6 +32,8 @@ macro_rules! terrain_presets {
 }
 
 terrain_presets! {
+    Desert => ("desert", "Ровная пустыня", Plain, "nature/dry"),
+    Dunes => ("dunes", "Песчаные дюны", Plain, "nature/dry"),
     Field => ("field", "Поле с редкими деревьями", Plain, "nature/dry"),
     OpenField => ("open-field", "Открытое поле", Plain, "nature/dry"),
     Forest => ("forest", "Лиственный лес", Plain, "nature/dry"),
@@ -54,8 +57,9 @@ terrain_presets! {
     SlopingRiver => ("sloping-river", "Наклонная река", SlopingRiver, "nature/water"),
     Waterfall => ("waterfall", "Водопад с деревьями", Waterfalls, "nature/water"),
     WaterfallOpen => ("waterfall-open", "Водопад без деревьев", Waterfalls, "nature/water"),
+    GarageCooperative => ("garage-cooperative", "Гаражный кооператив", Plain, "anthropogenic"),
+    Farm => ("farm", "Ферма с амбарами", Plain, "anthropogenic"),
     Village => ("village", "Деревня", Plain, "anthropogenic"),
-    Town => ("town", "Городок", Plain, "anthropogenic"),
     SkyscraperCity => ("skyscraper-city", "Город с небоскрёбами", Plain, "anthropogenic"),
     ApartmentCity => ("apartment-city", "Город с многоэтажками", Plain, "anthropogenic"),
     ResidentialCity => ("residential-city", "Город с частными домами", Plain, "anthropogenic"),
@@ -187,6 +191,10 @@ const fn default_true() -> bool {
 }
 
 impl TerrainPreset {
+    /// Совместимость с прежним названием пресета многоэтажек.
+    #[allow(non_upper_case_globals)]
+    pub const Town: Self = Self::ApartmentCity;
+
     pub fn amounts(self) -> (usize, usize, usize, usize) {
         let data = TerrainPresetData::from_preset(self);
         (data.trees, data.bushes, data.grass, data.buildings)
@@ -233,6 +241,13 @@ impl TerrainPresetData {
                 .collect::<Vec<_>>()
         };
         match preset {
+            Desert | Dunes => {
+                data.sandy_ground = true;
+                data.trees = 0;
+                data.bushes = 0;
+                data.grass = 0;
+                data.grass_settings.density = GrassDensity::None;
+            }
             Field => {
                 data.trees = 2;
                 data.tree_count_range = Some((1, 3));
@@ -259,6 +274,23 @@ impl TerrainPresetData {
                 data.trees = 0;
                 data.bushes = 5;
             }
+            GarageCooperative => {
+                data.trees = 0;
+                data.bushes = 2;
+                data.buildings = 24;
+                data.building_id = "garage".into();
+                data.placement.settlement = Settlement::Grid;
+                data.placement.setback = 0.5;
+                data.grass_settings.density = GrassDensity::Sparse;
+            }
+            Farm => {
+                data.trees = 4;
+                data.bushes = 6;
+                data.buildings = 4;
+                data.building_id = "barn".into();
+                data.placement.settlement = Settlement::Village;
+                data.placement.setback = 3.0;
+            }
             SkyscraperCity => {
                 data.trees = 2;
                 data.bushes = 4;
@@ -269,7 +301,7 @@ impl TerrainPresetData {
                 data.placement.setback = 4.0;
                 data.grass_settings.density = GrassDensity::Sparse;
             }
-            Town | ApartmentCity => {
+            ApartmentCity => {
                 data.trees = 8;
                 data.bushes = 12;
                 data.buildings = 4;
