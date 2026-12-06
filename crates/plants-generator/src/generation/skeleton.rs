@@ -79,6 +79,9 @@ impl PlantSkeleton {
         if config.preset == PlantPreset::Agave {
             return Self::build_agave(config);
         }
+        if config.preset == PlantPreset::Poplar {
+            return Self::build_poplar(config);
+        }
         if config.preset == PlantPreset::Birch {
             return Self::build_birch(config);
         }
@@ -281,8 +284,85 @@ impl PlantSkeleton {
         tree
     }
 
-    /// Берёза с восходящими изогнутыми скелетными осями и ажурной кроной.
-    /// Крупные ветви не образуют горизонтальных ярусов; поникают только концы.
+    /// Пирамидальный тополь: единый ствол, густая колонновидная крона.
+    fn build_poplar(config: &PlantConfig) -> Self {
+        let mut rng = config.seed.with_label("poplar_reference_v7").rng();
+        let mut tree = Self::default();
+        let limit = config.max_branches.max(1);
+        let height = rng.random_range(17.0_f32..=19.0_f32);
+        let trunk_radius = rng.random_range(0.25_f32..=0.31_f32);
+        tree.points.push(SkeletonPoint {
+            position: Vec3::ZERO, level: 0, branch_id: 0,
+            radius: trunk_radius, taper: 1.0, children_count: 0,
+        });
+        let mut trunk = vec![0usize];
+        let mut parent = 0usize;
+        for i in 1..=90usize {
+            let t = i as f32 / 90.0;
+            let pos = Vec3::new(0.035 * (t * 3.0).sin(), 0.03 * (t * 2.0).sin(), height * t);
+            let radius = trunk_radius * (1.0 - 0.95 * t);
+            let Some(idx) = Self::willow_add(&mut tree, limit, parent, pos, 0, 0, radius)
+                else { break; };
+            trunk.push(idx);
+            parent = idx;
+        }
+        // Несколько длинных восходящих лидеров формируют характерный силуэт.
+        // Нижняя половина шире, вершина остаётся нерегулярной и разреженной.
+        for branch in 0..135usize {
+            if tree.points.len() + 45 >= limit { break; }
+            let u = (branch as f32 + rng.random_range(0.1_f32..=0.9_f32)) / 135.0;
+            let h = 0.13 + 0.82 * u;
+            let idx = ((trunk.len() - 1) as f32 * h).round() as usize;
+            let anchor = trunk[idx.min(trunk.len() - 1)];
+            let origin = tree.points[anchor].position;
+            let az = branch as f32 * 2.3999632 + rng.random_range(-0.22_f32..=0.22_f32);
+            let radial = Vec3::new(az.cos(), az.sin(), 0.0);
+            let tangent = Vec3::new(-az.sin(), az.cos(), 0.0);
+            // Более полная нижняя крона и естественное сужение к вершине.
+            let profile = ((u / 0.17).min(1.0) * (1.0 - 0.84 * u.powf(1.5)))
+                .clamp(0.08, 1.0);
+            let reach = (0.22 + 1.70 * profile) * rng.random_range(0.78_f32..=1.20_f32);
+            let available = (height - origin.z - 0.08).max(0.12);
+            let rise = available.min(rng.random_range(3.5_f32..=7.5_f32));
+            let sweep = rng.random_range(-0.22_f32..=0.22_f32);
+            let mut prev = anchor;
+            let mut nodes = Vec::new();
+            for step in 1..=14usize {
+                let t = step as f32 / 14.0;
+                let pos = origin + radial * (reach * (0.40*t + 0.60*t*t))
+                    + tangent * (sweep * t)
+                    + Vec3::Z * (rise*t);
+                let radius = (0.043_f32 * (1.0 - 0.92*t)).max(0.002);
+                let Some(i) = Self::willow_add(&mut tree, limit, prev, pos, 1,
+                    1000 + branch, radius) else { break; };
+                nodes.push(i);
+                prev = i;
+            }
+            for (k, &node) in nodes.iter().enumerate() {
+                if k < 2 || k % 2 != 0 { continue; }
+                let start = tree.points[node].position;
+                for sign in [-1.0_f32, 1.0_f32] {
+                    if tree.points.len() + 7 >= limit { break; }
+                    let dir = (radial * rng.random_range(0.25_f32..=0.55_f32)
+                        + tangent * (sign * rng.random_range(0.65_f32..=1.00_f32)))
+                        .normalize_or_zero();
+                    let length = rng.random_range(0.25_f32..=0.62_f32) * (0.55 + 0.45*profile);
+                    let mut twig_parent = node;
+                    for j in 1..=5usize {
+                        let t = j as f32 / 5.0;
+                        let pos = start + dir * (length*t) + Vec3::Z * (0.22*t + 0.18*t*t);
+                        let Some(i) = Self::willow_add(&mut tree, limit, twig_parent,
+                            pos, 2+j, 10000 + branch*40 + k*2 + if sign>0.0 {1} else {0},
+                            0.007 * (1.0 - 0.80*t)) else { break; };
+                        twig_parent = i;
+                    }
+                }
+            }
+        }
+        Self::finish(&mut tree);
+        tree
+    }
+
     fn build_birch(config: &PlantConfig) -> Self {
         let mut rng = config.seed.with_label("birch_skeleton_v10").rng();
         let mut tree = Self::default();

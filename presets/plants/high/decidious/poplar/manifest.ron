@@ -1,0 +1,6 @@
+(
+    id: "poplar",
+    name: "тополь пирамидальный",
+    description: "",
+    kind: "poplar",
+)

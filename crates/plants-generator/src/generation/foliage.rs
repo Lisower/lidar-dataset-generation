@@ -33,6 +33,8 @@ pub struct Foliage {
 pub fn build_foliage(skeleton: &PlantSkeleton, config: &PlantConfig) -> Foliage {
     if config.preset == PlantPreset::Willow {
         build_willow_leaves(skeleton, config)
+    } else if config.preset == PlantPreset::Poplar {
+        build_poplar_leaves(skeleton, config)
     } else if config.preset == PlantPreset::Birch {
         build_birch_leaves(skeleton, config)
     } else if config.preset == PlantPreset::Oak {
@@ -102,6 +104,73 @@ fn build_birch_leaves(skeleton: &PlantSkeleton, config: &PlantConfig) -> Foliage
     }
     foliage
 }
+
+/// Плотная листва пирамидального тополя на восходящих побегах.
+/// Изменения локальны для Poplar: остальные растения не затрагиваются.
+fn build_poplar_leaves(skeleton: &PlantSkeleton, config: &PlantConfig) -> Foliage {
+    let mut foliage = Foliage::default();
+    let mut rng = config.seed.with_label("poplar_leaves_reference_v7").rng();
+    let cfg = &config.foliage;
+
+    for segment in &skeleton.segments {
+        let from = skeleton.points[segment.from];
+        let to = skeleton.points[segment.to];
+        if to.level < 2 {
+            continue;
+        }
+        let branch = to.position - from.position;
+        let length = branch.length();
+        if length < 0.005 {
+            continue;
+        }
+        let dir = branch / length;
+        let candidate = dir.cross(Vec3::Z).normalize_or_zero();
+        let side0 = if candidate.length_squared() < 0.01 {
+            Vec3::X
+        } else {
+            candidate
+        };
+        let pitch0 = dir.cross(side0).normalize_or_zero();
+
+        // Листья идут по всей длине побегов, а не кучками на концах.
+        // Увеличение умеренное, чтобы не перегружать визуальный меш.
+        // Листва небольшими разнесёнными группами; сохраняем просветы.
+        let count = if to.level >= 4 { 4usize } else { 2usize };
+        for i in 0..count {
+            let t = (i as f32 + rng.random_range(0.15_f32..=0.85_f32))
+                / count as f32;
+            let center = from.position + branch * t;
+            // Меньше листвы на самой верхушке, без круглой «шапки».
+            if center.z > 0.90 * skeleton.height && i % 2 == 0 { continue; }
+            let angle = (i as f32 * 2.3999632
+                + rng.random_range(-0.35_f32..=0.35_f32))
+                % std::f32::consts::TAU;
+            let side = side0 * angle.cos() + pitch0 * angle.sin();
+            let normal = pitch0 * angle.cos() - side0 * angle.sin();
+            let outward = (dir * 0.24 + normal * 0.78 + Vec3::Z * 0.18)
+                .normalize_or_zero();
+
+            // Умеренный размер листьев: плотная, но не сплошная крона.
+            let len = cfg.length * rng.random_range(0.62_f32..=0.90_f32);
+            let wid = cfg.width * rng.random_range(0.62_f32..=0.90_f32);
+            let offset = rng.random_range(0.03_f32..=0.12_f32);
+            let base = center + side * offset
+                + dir * rng.random_range(-0.04_f32..=0.04_f32);
+            let [a, b, c, d] = on_ground([
+                base + outward * len,
+                base + side * wid * 0.5,
+                base - outward * len * 0.30,
+                base - side * wid * 0.5,
+            ]);
+            foliage.faces.push(Polygon::quad(a, b, c, d));
+            // Одна точка на лист сохраняет читаемую структуру кроны.
+            foliage.cloud.push(base);
+            foliage.count += 1;
+        }
+    }
+    foliage
+}
+
 
 /// Плотная крона дуба.
 ///
