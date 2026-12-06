@@ -55,6 +55,8 @@ fn all_catalogue_configs_load_and_references_resolve() {
 }
 #[test]
 fn old_config_and_new_custom_names_work() {
+    assert_eq!(TerrainPreset::from_name("town"), Some(TerrainPreset::ApartmentCity));
+    assert_eq!(TerrainPreset::from_name("Городок"), Some(TerrainPreset::Town));
     let text = r#"(name:"custom-meadow", landscape_id:"plain", tree_id:"deciduous-tree", bush_id:"bush", grass_id:"sparse-grass", building_id:"", trees:0, bushes:0, grass:5, buildings:0)"#;
     let data: TerrainPresetData = ron::from_str(text).unwrap();
     let scene = try_generate_from_data(&data, Seed::new(6), Some(&root())).unwrap();
