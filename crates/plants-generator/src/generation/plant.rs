@@ -89,7 +89,13 @@ impl Plant {
                 .and_then(|lv| lv.get(end.branch_id));
             // Willow skeleton uses procedural branch IDs; preset-specific branch
             // colors at those indices can accidentally turn woody shoots green.
-            let color = if config.preset == PlantPreset::Willow {
+            let color = if config.preset == PlantPreset::Birch {
+                if end.level == 0 {
+                    Color::srgb(0.88, 0.87, 0.80)
+                } else {
+                    Color::srgb(0.31, 0.27, 0.22)
+                }
+            } else if config.preset == PlantPreset::Willow {
                 config.branch_color
             } else {
                 end_branch
@@ -208,6 +214,47 @@ impl Plant {
                     ));
                 }
         }
+        if config.preset == PlantPreset::Birch {
+            let dark = Color::srgb(0.12, 0.11, 0.10);
+            let mut marks = Vec::new();
+            let mut mark_cloud = Vec::new();
+            for segment in &skeleton.segments {
+                let end = skeleton.points[segment.to];
+                if end.level != 0 { continue; }
+                let p0 = skeleton.points[segment.from].position;
+                let p1 = end.position;
+                let offset = p1 - p0;
+                let height = offset.length();
+                if height < 0.1 { continue; }
+                let axis = offset / height;
+                let (u, v) = basis(axis);
+                let r0 = end.radius;
+                let r1 = r0 * end.taper;
+                let count = (height / 0.13).ceil() as usize;
+                for j in 0..count {
+                    let h = (j as u32).wrapping_mul(747796405)
+                        ^ (segment.to as u32).wrapping_mul(2891336453);
+                    if h % 5 == 0 { continue; }
+                    let angle = (h % 6283) as f32 * 0.001;
+                    let z = (j as f32 + 0.5) / count as f32;
+                    let r = r0 * (1.0 - z) + r1 * z;
+                    let normal = u * angle.cos() + v * angle.sin();
+                    let tangent = -u * angle.sin() + v * angle.cos();
+                    let center = p0.lerp(p1, z) + normal * (r * 1.018);
+                    let hw = r * (0.18 + (h % 7) as f32 * 0.045);
+                    let hh = 0.012 + (h % 4) as f32 * 0.008;
+                    marks.push(Polygon::quad(
+                        center - tangent * hw - axis * hh,
+                        center + tangent * hw - axis * hh,
+                        center + tangent * hw + axis * hh,
+                        center - tangent * hw + axis * hh,
+                    ).oriented(normal));
+                    mark_cloud.push(center);
+                }
+            }
+            by_color.push((dark, marks, mark_cloud));
+        }
+
         // Шум на облако веток — сетка не должна «светиться» правильной решёткой.
         // Применяется к каждой группе отдельно (шум позиционный и детерминированный,
         // поэтому для одной группы результат совпадает с прежним общим проходом).

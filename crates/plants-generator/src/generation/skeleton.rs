@@ -79,6 +79,9 @@ impl PlantSkeleton {
         if config.preset == PlantPreset::Agave {
             return Self::build_agave(config);
         }
+        if config.preset == PlantPreset::Birch {
+            return Self::build_birch(config);
+        }
         if config.preset == PlantPreset::Oak {
             return Self::build_oak(config);
         }
@@ -268,6 +271,149 @@ impl PlantSkeleton {
                                         + strand * 2 + if sign > 0.0 { 1 } else { 0 },
                                     0.0065 * (1.0 - 0.82 * t)) else { break; };
                                 last = idx;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Self::finish(&mut tree);
+        tree
+    }
+
+    /// Берёза с восходящими изогнутыми скелетными осями и ажурной кроной.
+    /// Крупные ветви не образуют горизонтальных ярусов; поникают только концы.
+    fn build_birch(config: &PlantConfig) -> Self {
+        let mut rng = config.seed.with_label("birch_skeleton_v10").rng();
+        let mut tree = Self::default();
+        let limit = config.max_branches.max(1);
+        let height = rng.random_range(11.6_f32..=13.1_f32);
+        let trunk_radius = rng.random_range(0.19_f32..=0.23_f32);
+        tree.points.push(SkeletonPoint {
+            position: Vec3::ZERO, level: 0, branch_id: 0,
+            radius: trunk_radius, taper: 1.0, children_count: 0,
+        });
+        let mut trunk = vec![0usize];
+        let mut parent = 0usize;
+        for i in 1..=52usize {
+            let t = i as f32 / 52.0;
+            let pos = Vec3::new(0.09 * (2.8 * t).sin(), 0.07 * (3.7 * t).sin(), height * t);
+            let Some(idx) = Self::willow_add(&mut tree, limit, parent, pos, 0, 0,
+                trunk_radius * (1.0 - 0.92 * t)) else { break; };
+            trunk.push(idx);
+            parent = idx;
+        }
+
+        // Три неравные восходящие оси имитируют развилки взрослой берёзы.
+        // В отличие от дополнительных стволов они начинаются над землёй.
+        let mut axes: Vec<(Vec<usize>, Vec3)> = vec![(trunk.clone(), Vec3::ZERO)];
+        for leader in 0..3usize {
+            let start_i = 17 + leader * 4;
+            if start_i >= trunk.len() { continue; }
+            let az = leader as f32 * 2.3999632 + rng.random_range(-0.35_f32..=0.35_f32);
+            let direction = Vec3::new(az.cos(), az.sin(), 0.0);
+            let origin = tree.points[trunk[start_i]].position;
+            let rise = height - origin.z - rng.random_range(0.5_f32..=1.8_f32);
+            let lean = rng.random_range(1.15_f32..=2.25_f32);
+            let mut nodes = vec![trunk[start_i]];
+            let mut prev = trunk[start_i];
+            for step in 1..=18usize {
+                let u = step as f32 / 18.0;
+                let bend = lean * (0.38 * u + 0.62 * u * u);
+                let pos = origin + direction * bend
+                    + Vec3::Z * (rise * u + 0.22 * (u * std::f32::consts::PI).sin());
+                let radius = (0.072 * (1.0 - 0.88 * u)).max(0.004);
+                let Some(idx) = Self::willow_add(&mut tree, limit, prev, pos,
+                    1, 20 + leader, radius) else { break; };
+                nodes.push(idx);
+                prev = idx;
+            }
+            axes.push((nodes, direction));
+        }
+
+        // Нерегулярные ветви вдоль нескольких восходящих осей.
+        // Расположение, изгиб и направление индивидуальны для каждой ветви.
+        for (axis_i, (nodes, axis_dir)) in axes.iter().enumerate() {
+            let count = if axis_i == 0 { 35usize } else { 18usize };
+            for branch in 0..count {
+                if nodes.len() < 5 || tree.points.len() + 60 >= limit { break; }
+                let u = (branch as f32 + rng.random_range(0.12_f32..=0.88_f32))
+                    / count as f32;
+                let lower = if axis_i == 0 { 0.36 } else { 0.10 };
+                let fraction = lower + (0.94 - lower) * u;
+                let index = ((nodes.len() - 1) as f32 * fraction).round() as usize;
+                let anchor = nodes[index.min(nodes.len() - 1)];
+                let origin = tree.points[anchor].position;
+                let h = (origin.z / height).clamp(0.0, 1.0);
+                let az = branch as f32 * 2.3999632 + axis_i as f32 * 1.73
+                    + rng.random_range(-0.60_f32..=0.60_f32);
+                let radial = Vec3::new(az.cos(), az.sin(), 0.0);
+                let tangent = Vec3::new(-az.sin(), az.cos(), 0.0);
+                let envelope = (1.0 - ((h - 0.72) / 0.58).powi(2)).max(0.12).sqrt();
+                let reach = (0.85 + 1.70 * envelope)
+                    * rng.random_range(0.73_f32..=1.18_f32)
+                    * if axis_i == 0 { 1.0 } else { 0.78 };
+                let rise = reach * rng.random_range(0.28_f32..=0.57_f32);
+                let sweep = rng.random_range(-0.35_f32..=0.35_f32);
+                let mut prev = anchor;
+                let mut main_nodes = Vec::new();
+                for step in 1..=7usize {
+                    let t = step as f32 / 7.0;
+                    // Кривая Безье-подобной формы: сначала вверх, потом наружу.
+                    let pos = origin
+                        + radial * (reach * (0.20 * t + 0.80 * t * t))
+                        + tangent * (sweep * t * t)
+                        + *axis_dir * (0.12 * t)
+                        + Vec3::Z * (rise * (1.45 * t - 0.45 * t * t));
+                    let r = (0.024 * (1.0 - 0.86 * t)).max(0.002);
+                    let Some(idx) = Self::willow_add(&mut tree, limit, prev, pos,
+                        2, 1000 + axis_i * 100 + branch, r) else { break; };
+                    main_nodes.push(idx);
+                    prev = idx;
+                }
+                // Боковые веточки с разными азимутами и длинами, не «гребёнка».
+                for (k, &node) in main_nodes.iter().enumerate() {
+                    if k == 0 { continue; }
+                    let shoots = if k < 3 { 1 } else { 2 };
+                    for shoot in 0..shoots {
+                        if tree.points.len() + 10 >= limit { break; }
+                        let start = tree.points[node].position;
+                        let side_sign = if (shoot + k + branch) % 2 == 0 { 1.0 } else { -1.0 };
+                        let dir = (radial * rng.random_range(0.30_f32..=0.70_f32)
+                            + tangent * (side_sign * rng.random_range(0.55_f32..=1.15_f32)))
+                            .normalize_or_zero();
+                        let length = rng.random_range(0.43_f32..=0.88_f32);
+                        let up = rng.random_range(0.12_f32..=0.32_f32);
+                        let drop = rng.random_range(0.10_f32..=0.26_f32);
+                        let mut twig_parent = node;
+                        let mut twig_nodes = Vec::new();
+                        for j in 1..=5usize {
+                            let t = j as f32 / 5.0;
+                            let pos = start + dir * (length * t)
+                                + Vec3::Z * (up * t - drop * t * t);
+                            let Some(idx) = Self::willow_add(&mut tree, limit,
+                                twig_parent, pos, 3 + j,
+                                10000 + axis_i * 1000 + branch * 20 + k * 2 + shoot,
+                                0.006 * (1.0 - 0.78 * t)) else { break; };
+                            twig_nodes.push(idx);
+                            twig_parent = idx;
+                        }
+                        // Лёгкая поникающая бахрома лишь у части наружных веточек.
+                        if k >= 3 && (branch + k + shoot) % 3 != 0 {
+                            if let Some(&tip) = twig_nodes.last() {
+                                let tip_origin = tree.points[tip].position;
+                                let tip_len = rng.random_range(0.18_f32..=0.36_f32);
+                                let tip_drop = rng.random_range(0.18_f32..=0.34_f32);
+                                let mut p = tip;
+                                for j in 1..=3usize {
+                                    let t = j as f32 / 3.0;
+                                    let pos = tip_origin + dir * (tip_len * t)
+                                        + Vec3::Z * (0.03 * t - tip_drop * t * t);
+                                    let Some(idx) = Self::willow_add(&mut tree, limit, p,
+                                        pos, 9 + j, 100000 + axis_i * 10000 + branch * 100 + k * 3 + shoot,
+                                        0.0028 * (1.0 - 0.68 * t)) else { break; };
+                                    p = idx;
+                                }
                             }
                         }
                     }
