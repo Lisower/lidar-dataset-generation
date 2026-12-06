@@ -105,6 +105,7 @@ impl Building {
         };
         let seed = config.seed;
         let mut rng = seed.rng();
+        let windowless = outbuilding && seed.with_label("windowless").rng().random_bool(0.25);
 
         // --- габариты: от квадрата до прямоугольника 1:2 ---
         let short = rng.random_range(config.min_size..=config.max_size);
@@ -311,7 +312,7 @@ impl Building {
                 );
                 if outbuilding {
                     // Utility buildings have sparse, high-set side windows.
-                    if facade == front {
+                    if windowless || facade == front {
                         windows.clear();
                     }
                     windows.truncate(if config.preset == BuildingPreset::Hangar {

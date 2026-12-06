@@ -556,6 +556,7 @@ fn outbuildings_use_their_roof_sets_and_clear_wide_gate_openings() {
         (BuildingPreset::Barn, vec![RoofStyle::Gable]),
     ] {
         let mut seen = std::collections::HashSet::new();
+        let mut window_variants = std::collections::HashSet::new();
         for seed in 0..40 {
             let mut cfg = config(seed);
             cfg.preset = preset;
@@ -569,6 +570,12 @@ fn outbuildings_use_their_roof_sets_and_clear_wide_gate_openings() {
             assert!(b.config.door_width + 0.2 < b.size.x.min(b.size.y));
             assert!(b.config.door_height + 0.14 < b.size.z);
             let floor = &b.root.children[0];
+            window_variants.insert(
+                floor
+                    .children
+                    .iter()
+                    .any(|wall| wall.children.iter().any(|part| part.name == "окно")),
+            );
             assert!(
                 floor
                     .children
@@ -617,6 +624,7 @@ fn outbuildings_use_their_roof_sets_and_clear_wide_gate_openings() {
                 assert_eq!(b.point_cloud, Building::generate(&cfg).point_cloud);
             }
         }
+        assert_eq!(window_variants.len(), 2, "{preset:?}");
         assert_eq!(seen, styles.into_iter().collect());
     }
 }
