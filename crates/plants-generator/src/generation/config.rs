@@ -78,6 +78,8 @@ pub enum PlantPreset {
     Bush,
     /// Можжевельник: низкий раскидистый хвойный кустарник с густой кроной.
     Juniper,
+    YellowGrass,
+    YellowGreenGrass,
     /// Высокая густая трава (пышные пучки).
     TallGrass,
     /// Низкая редкая трава (жидкие пучки).
@@ -109,6 +111,8 @@ impl PlantPreset {
         Self::Poplar,
         Self::Bush,
         Self::Juniper,
+        Self::YellowGrass,
+        Self::YellowGreenGrass,
         Self::TallGrass,
         Self::SparseGrass,
         Self::Wheat,
@@ -136,6 +140,8 @@ impl PlantPreset {
             Self::Baobab => "баобаб",
             Self::Bush => "куст",
             Self::Juniper => "можжевельник",
+            Self::YellowGrass => "жёлтая трава",
+            Self::YellowGreenGrass => "жёлто-зелёная трава",
             Self::TallGrass => "высокая трава",
             Self::SparseGrass => "низкая трава",
             Self::Wheat => "пшеница",
@@ -161,7 +167,7 @@ impl PlantPreset {
             | Self::Poplar
             | Self::Baobab => PlantType::Tree,
             Self::CactusSmall | Self::Agave | Self::Bush | Self::Juniper => PlantType::Bush,
-            Self::TallGrass | Self::SparseGrass | Self::Wheat | Self::Sunflower | Self::Corn => PlantType::Grass,
+            Self::YellowGrass | Self::YellowGreenGrass | Self::TallGrass | Self::SparseGrass | Self::Wheat | Self::Sunflower | Self::Corn => PlantType::Grass,
         }
     }
 
@@ -187,6 +193,8 @@ impl PlantPreset {
             Self::Baobab => "baobab",
             Self::Bush => "bush",
             Self::Juniper => "juniper",
+            Self::YellowGrass => "yellow-grass",
+            Self::YellowGreenGrass => "yellow-green-grass",
             Self::TallGrass => "tall-grass",
             Self::SparseGrass => "sparse-grass",
             Self::Wheat => "wheat",
@@ -223,6 +231,8 @@ impl PlantPreset {
             "baobab" | "баобаб" => Some(Self::Baobab),
             "bush" | "куст" => Some(Self::Bush),
             "juniper" | "можжевельник" => Some(Self::Juniper),
+            "yellow-grass" | "yellowgrass" | "жёлтая трава" => Some(Self::YellowGrass),
+            "yellow-green-grass" | "yellowgreengrass" | "жёлто-зелёная трава" => Some(Self::YellowGreenGrass),
             "tallgrass" | "высокая трава" | "трава" => Some(Self::TallGrass),
             "sparsegrass" | "низкая трава" => Some(Self::SparseGrass),
             "wheat" | "пшеница" => Some(Self::Wheat),
