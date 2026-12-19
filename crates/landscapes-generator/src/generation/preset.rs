@@ -652,10 +652,13 @@ fn waterfalls(seed: Seed) -> LandscapeConfig {
             24,
             seed.with_label("водопад-ось"),
         ),
-        // Постоянная широкая лента: обе части русла (верх и низ водопада)
-        // всегда соприкасаются у обрыва — «стена» воды заметная во всех сидах.
         half_width,
-        width_nodes: None,
+        width_nodes: width_nodes(
+            &mut seed.with_label("waterfall-width").rng(),
+            half_width,
+            1.0,
+            6.5,
+        ),
         bank: range(&mut rng, 8.0, 12.0),
         bank_top: base_h + range(&mut rng, 2.0, 3.0),
         depth: range(&mut rng, 1.8, 2.8),
@@ -779,10 +782,11 @@ mod tests {
             });
             let c = channel.expect("пресет должен содержать русло");
             assert!(c.half_width >= 3.0, "{preset:?}: русло толще");
-            if let Some(nodes) = &c.width_nodes {
-                assert!(nodes.len() >= 2, "{preset:?}");
-                let min_w = nodes.iter().map(|v| v.y).fold(f32::MAX, f32::min);
-                assert!(min_w > 0.0, "{preset:?}: ширина не может быть <= 0");
+            let nodes = c.width_nodes.as_ref().expect("переменная ширина русла");
+            assert!(nodes.iter().all(|node| node.y > 0.0));
+            assert!(nodes.iter().any(|node| node.y != nodes[0].y), "{preset:?}");
+            if preset == LandscapePreset::Waterfalls {
+                assert!(nodes.iter().all(|node| node.y >= 6.5 && (node.y - c.half_width).abs() <= 1.0));
             }
         }
     }
