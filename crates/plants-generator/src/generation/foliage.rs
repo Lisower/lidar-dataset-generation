@@ -31,7 +31,15 @@ pub struct Foliage {
 
 /// Построить крону растения из скелета (детерминированно от seed).
 pub fn build_foliage(skeleton: &PlantSkeleton, config: &PlantConfig) -> Foliage {
-    if config.preset == PlantPreset::Oak {
+    if config.preset == PlantPreset::Baobab {
+        build_baobab_leaves(skeleton, config)
+    } else if config.preset == PlantPreset::Willow {
+        build_willow_leaves(skeleton, config)
+    } else if config.preset == PlantPreset::Poplar {
+        build_poplar_leaves(skeleton, config)
+    } else if config.preset == PlantPreset::Birch {
+        build_birch_leaves(skeleton, config)
+    } else if config.preset == PlantPreset::Oak {
         build_oak_leaves(skeleton, config)
     } else if config.preset == PlantPreset::Spruce {
         build_spruce_needles(skeleton, config)
@@ -54,6 +62,159 @@ pub fn build_foliage(skeleton: &PlantSkeleton, config: &PlantConfig) -> Foliage 
         build_leafy(skeleton, config)
     }
 }
+
+/// Разреженные группы листьев на наружных веточках баобаба.
+fn build_baobab_leaves(skeleton: &PlantSkeleton, config: &PlantConfig) -> Foliage {
+    let mut foliage = Foliage::default();
+    let mut rng = config.seed.with_label("baobab_leaves_v1").rng();
+    let cfg = &config.foliage;
+    for segment in &skeleton.segments {
+        let from = skeleton.points[segment.from];
+        let to = skeleton.points[segment.to];
+        if to.level < 3 { continue; }
+        let axis = to.position - from.position;
+        let length = axis.length();
+        if length < 0.01 { continue; }
+        let dir = axis / length;
+        let side0 = dir.cross(Vec3::Z).normalize_or_zero();
+        let side0 = if side0.length_squared() < 0.01 { Vec3::X } else { side0 };
+        let pitch = dir.cross(side0).normalize_or_zero();
+        for i in 0..4usize {
+            if rng.random_range(0.0_f32..1.0_f32) < 0.22 { continue; }
+            let t = (i as f32 + 0.5) / 4.0;
+            let center = from.position + axis*t;
+            let angle = rng.random_range(0.0_f32..std::f32::consts::TAU);
+            let side = side0*angle.cos() + pitch*angle.sin();
+            let outward = (side*0.75 + dir*0.25 + Vec3::Z*0.25).normalize_or_zero();
+            let tangent = outward.cross(dir).normalize_or_zero();
+            let tangent = if tangent.length_squared() < 0.01 { side0 } else { tangent };
+            let len = cfg.length * rng.random_range(0.85_f32..=1.25_f32);
+            let wid = cfg.width * rng.random_range(0.75_f32..=1.15_f32);
+            let base = center + side * rng.random_range(0.08_f32..=0.22_f32);
+            let [a,b,c,d] = on_ground([
+                base + outward*len,
+                base + tangent*wid*0.5,
+                base - outward*len*0.3,
+                base - tangent*wid*0.5,
+            ]);
+            foliage.faces.push(Polygon::quad(a,b,c,d));
+            foliage.cloud.push(base);
+            foliage.count += 1;
+        }
+    }
+    foliage
+}
+
+/// Листва берёзы: небольшие зелёные пластинки вдоль тонких веточек,
+/// а не только на их конечных точках.
+fn build_birch_leaves(skeleton: &PlantSkeleton, config: &PlantConfig) -> Foliage {
+    let mut foliage = Foliage::default();
+    let mut rng = config.seed.with_label("birch_leaves_v5").rng();
+    let cfg = &config.foliage;
+    for segment in &skeleton.segments {
+        let from = skeleton.points[segment.from];
+        let to = skeleton.points[segment.to];
+        if to.level < 3 { continue; }
+        let branch = to.position - from.position;
+        let length = branch.length();
+        if length < 0.005 { continue; }
+        let dir = branch / length;
+        let side0 = dir.cross(Vec3::Z).normalize_or_zero();
+        let side0 = if side0.length_squared() < 0.01 { Vec3::X } else { side0 };
+        let pitch0 = dir.cross(side0).normalize_or_zero();
+        // Мелкие ветви облиственны по длине; у каждой 2–3 листа.
+        let count = if to.level >= 6 { 3 } else { 2 };
+        for i in 0..count {
+            let t = (i as f32 + rng.random_range(0.2_f32..=0.8_f32)) / count as f32;
+            let center = from.position + branch * t;
+            let angle = rng.random_range(0.0_f32..std::f32::consts::TAU);
+            let side = side0 * angle.cos() + pitch0 * angle.sin();
+            let normal = pitch0 * angle.cos() - side0 * angle.sin();
+            let outward = (dir * 0.35 + normal * 0.85 + Vec3::Z * 0.22).normalize_or_zero();
+            let len = cfg.length * rng.random_range(1.15_f32..=1.55_f32);
+            let wid = cfg.width * rng.random_range(1.20_f32..=1.60_f32);
+            let shift = side * rng.random_range(0.02_f32..=0.09_f32);
+            let base = center + shift;
+            let [a,b,c,d] = on_ground([
+                base + outward * len,
+                base + side * wid * 0.5,
+                base - outward * len * 0.28,
+                base - side * wid * 0.5,
+            ]);
+            foliage.faces.push(Polygon::quad(a,b,c,d));
+            foliage.cloud.push(base);
+            foliage.count += 1;
+        }
+    }
+    foliage
+}
+
+/// Плотная листва пирамидального тополя на восходящих побегах.
+/// Изменения локальны для Poplar: остальные растения не затрагиваются.
+fn build_poplar_leaves(skeleton: &PlantSkeleton, config: &PlantConfig) -> Foliage {
+    let mut foliage = Foliage::default();
+    let mut rng = config.seed.with_label("poplar_leaves_reference_v7").rng();
+    let cfg = &config.foliage;
+
+    for segment in &skeleton.segments {
+        let from = skeleton.points[segment.from];
+        let to = skeleton.points[segment.to];
+        if to.level < 2 {
+            continue;
+        }
+        let branch = to.position - from.position;
+        let length = branch.length();
+        if length < 0.005 {
+            continue;
+        }
+        let dir = branch / length;
+        let candidate = dir.cross(Vec3::Z).normalize_or_zero();
+        let side0 = if candidate.length_squared() < 0.01 {
+            Vec3::X
+        } else {
+            candidate
+        };
+        let pitch0 = dir.cross(side0).normalize_or_zero();
+
+        // Листья идут по всей длине побегов, а не кучками на концах.
+        // Увеличение умеренное, чтобы не перегружать визуальный меш.
+        // Листва небольшими разнесёнными группами; сохраняем просветы.
+        let count = if to.level >= 4 { 4usize } else { 2usize };
+        for i in 0..count {
+            let t = (i as f32 + rng.random_range(0.15_f32..=0.85_f32))
+                / count as f32;
+            let center = from.position + branch * t;
+            // Меньше листвы на самой верхушке, без круглой «шапки».
+            if center.z > 0.90 * skeleton.height && i % 2 == 0 { continue; }
+            let angle = (i as f32 * 2.3999632
+                + rng.random_range(-0.35_f32..=0.35_f32))
+                % std::f32::consts::TAU;
+            let side = side0 * angle.cos() + pitch0 * angle.sin();
+            let normal = pitch0 * angle.cos() - side0 * angle.sin();
+            let outward = (dir * 0.24 + normal * 0.78 + Vec3::Z * 0.18)
+                .normalize_or_zero();
+
+            // Умеренный размер листьев: плотная, но не сплошная крона.
+            let len = cfg.length * rng.random_range(0.62_f32..=0.90_f32);
+            let wid = cfg.width * rng.random_range(0.62_f32..=0.90_f32);
+            let offset = rng.random_range(0.03_f32..=0.12_f32);
+            let base = center + side * offset
+                + dir * rng.random_range(-0.04_f32..=0.04_f32);
+            let [a, b, c, d] = on_ground([
+                base + outward * len,
+                base + side * wid * 0.5,
+                base - outward * len * 0.30,
+                base - side * wid * 0.5,
+            ]);
+            foliage.faces.push(Polygon::quad(a, b, c, d));
+            // Одна точка на лист сохраняет читаемую структуру кроны.
+            foliage.cloud.push(base);
+            foliage.count += 1;
+        }
+    }
+    foliage
+}
+
 
 /// Плотная крона дуба.
 ///
@@ -1132,6 +1293,66 @@ pub(super) fn build_cactus_needles(skeleton: &PlantSkeleton, _config: &PlantConf
         }
     }
     
+    foliage
+}
+
+/// Узкие листья вдоль свисающих прядей ивы, а не только на концах.
+/// Отдельный поток случайности сохраняет детерминированность генерации.
+fn build_willow_leaves(skeleton: &PlantSkeleton, config: &PlantConfig) -> Foliage {
+    let mut foliage = Foliage::default();
+    let mut rng = config.seed.with_label("willow_foliage_along_strands_v1").rng();
+    let cfg = &config.foliage;
+
+    for segment in &skeleton.segments {
+        let from = skeleton.points[segment.from];
+        let to = skeleton.points[segment.to];
+        // В build_willow свисающие пряди имеют branch_id >= 1000.
+        // Ствол и толстые несущие ветви оставляем без листьев.
+        if to.branch_id < 1000 || to.level < 10 {
+            continue;
+        }
+        let axis = to.position - from.position;
+        let length = axis.length();
+        if length < 0.025 {
+            continue;
+        }
+        let dir = axis / length;
+        let side = {
+            let candidate = dir.cross(Vec3::Z).normalize_or_zero();
+            if candidate.length_squared() < 0.001 { Vec3::X } else { candidate }
+        };
+        // Не более 4 точек крепления на сегмент: сдерживаем FPS.
+        let anchors = ((length / 0.24).ceil() as usize).clamp(1, 4);
+        for i in 0..anchors {
+            let t = (i as f32 + 0.5) / anchors as f32;
+            let center = from.position.lerp(to.position, t);
+            if center.z < 0.18 { continue; }
+            // Парные листья расходятся от оси пряди в разные стороны.
+            for side_sign in [-1.0_f32, 1.0_f32] {
+                if rng.random_range(0.0_f32..1.0_f32) > 0.88 { continue; }
+                let spread = side * side_sign;
+                let outward = (spread * 0.92 + dir * 0.20
+                    + Vec3::Z * rng.random_range(-0.18_f32..=0.05_f32))
+                    .normalize_or_zero();
+                let leaf_len = cfg.length * rng.random_range(0.75_f32..=1.15_f32);
+                let leaf_width = cfg.width * rng.random_range(0.75_f32..=1.10_f32);
+                let tangent = (dir.cross(outward)).normalize_or_zero();
+                let tangent = if tangent.length_squared() < 0.001 { Vec3::Y } else { tangent };
+                let base = center + spread * 0.018;
+                let corners = on_ground([
+                    base + outward * leaf_len,
+                    base + tangent * leaf_width * 0.5,
+                    base - outward * leaf_len * 0.20,
+                    base - tangent * leaf_width * 0.5,
+                ]);
+                foliage.faces.push(Polygon::quad(
+                    corners[0], corners[1], corners[2], corners[3],
+                ));
+                foliage.cloud.extend(corners[..cfg.cloud_points.clamp(1, 4)].iter().copied());
+                foliage.count += 1;
+            }
+        }
+    }
     foliage
 }
 
