@@ -404,10 +404,10 @@ fn gorge(seed: Seed) -> LandscapeConfig {
     let (start, end) = random_span(&mut rng, 60.0);
     let base_h = range(&mut rng, 14.0, 18.0);
     let water = range(&mut rng, 2.0, 3.5).min(base_h - 1.0);
-    let half_width = range(&mut rng, 5.0, 8.0);
+    let half_width = range(&mut rng, 7.5, 12.0);
     // Чаще — с водой (классическое ущелье с рекой на дне), но бывает и сухим.
     let wet = rng.random::<f32>() < 0.65;
-    let width_spread = range(&mut rng, 2.5, 4.0);
+    let width_spread = range(&mut rng, 3.75, 6.0);
     let channel = TerrainFeature::Channel(ChannelFeature {
         curve: winding_path(
             start,
@@ -418,10 +418,10 @@ fn gorge(seed: Seed) -> LandscapeConfig {
             seed.with_label("ущелье-ось"),
         ),
         half_width,
-        width_nodes: width_nodes(&mut rng, half_width, width_spread, 2.5),
-        bank: range(&mut rng, 6.0, 10.0),
+        width_nodes: width_nodes(&mut rng, half_width, width_spread, 3.75),
+        bank: range(&mut rng, 9.0, 15.0),
         bank_top: base_h + range(&mut rng, 2.0, 4.0),
-        depth: range(&mut rng, 5.0, 7.0),
+        depth: range(&mut rng, 7.5, 10.5),
         wet,
         water: Longitudinal::Flat { water },
     });
@@ -785,6 +785,29 @@ mod tests {
                 assert!(min_w > 0.0, "{preset:?}: ширина не может быть <= 0");
             }
         }
+    }
+
+    #[test]
+    fn gorge_has_wider_banks_and_deeper_bed() {
+        for seed in 0..24 {
+            let config = resolve(LandscapePreset::Gorge, Seed::new(seed));
+            let [TerrainFeature::Channel(channel)] = config.features.as_slice() else {
+                panic!("пресет ущелья должен содержать одно русло");
+            };
+            assert!((7.5..=12.0).contains(&channel.half_width));
+            assert!((9.0..=15.0).contains(&channel.bank));
+            assert!((7.5..=10.5).contains(&channel.depth));
+            let nodes = channel.width_nodes.as_ref().unwrap();
+            assert!(nodes.iter().all(|node| node.y >= 3.75));
+        }
+
+        let saved = include_str!("../../../../presets/landscapes/dry/gorge/config.ron");
+        let resolved = resolve(LandscapePreset::Gorge, Seed::new(0));
+        let saved: LandscapeConfig = ron::from_str(saved).unwrap();
+        assert_eq!(
+            ron::to_string(&saved).unwrap(),
+            ron::to_string(&resolved).unwrap()
+        );
     }
 
     #[test]
