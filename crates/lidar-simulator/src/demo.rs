@@ -260,11 +260,25 @@ pub fn preset_selector() -> PresetSelectorPlugin {
     }
 }
 
-/// Общий XYZ-экспорт generation-core; PLY оставлен для существующих сценариев.
+/// Преобразовать облако из Y-up (мир сканера) в Z-up (формат `.xyz`).
+fn xyz_z_up(cloud: &PointCloud) -> PointCloud {
+    let mut out = cloud.clone();
+    for point in &mut out.points {
+        let p = point.position;
+        point.position = Vec3::new(p.x, p.z, p.y);
+    }
+    out
+}
+
+/// Экспорт скана: `.xyz` пишется в Z-up (Y и Z меняются местами),
+/// `.ply` оставлен для существующих сценариев в координатах сканера (Y-up).
 pub fn export_scan(cloud: &PointCloud, path: impl AsRef<Path>) -> std::io::Result<()> {
     let path = path.as_ref();
     match path.extension().and_then(|s| s.to_str()) {
-        Some("xyz") => generation_core::point_clouds::export::write_xyz(cloud, path),
+        Some("xyz") => {
+            let z_up = xyz_z_up(cloud);
+            generation_core::point_clouds::export::write_xyz(&z_up, path)
+        }
         Some("ply") => export_ply(cloud, path),
         _ => Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
@@ -671,6 +685,18 @@ mod tests {
                 .count(),
             captured
         );
+    }
+
+    #[test]
+    fn xyz_export_swaps_y_and_z_for_z_up() {
+        let mut cloud = PointCloud::new(PointClass::Building);
+        cloud.push(Vec3::new(1.0, 2.0, 3.0));
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/scanner-tests/axis-swap.xyz");
+        let _ = std::fs::remove_file(&path);
+        export_scan(&cloud, &path).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "6 1 3 2\n");
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

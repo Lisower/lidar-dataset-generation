@@ -519,10 +519,21 @@ fn all_generator_categories_scan_and_export_shared_xyz() {
             .join(format!("{}.xyz", id.replace('/', "-")));
         demo::export_scan(&frame.cloud, &path).unwrap();
         let output = std::fs::read_to_string(&path).unwrap();
-        assert_eq!(
-            output,
-            generation_core::point_clouds::export::to_xyz(&frame.cloud)
-        );
+        let expected: String = frame
+            .cloud
+            .points
+            .iter()
+            .map(|point| {
+                format!(
+                    "{} {} {} {}\n",
+                    point.class.code(),
+                    point.position.x,
+                    point.position.z,
+                    point.position.y
+                )
+            })
+            .collect();
+        assert_eq!(output, expected);
         assert_eq!(
             output.lines().filter(|s| s.starts_with("7 ")).count(),
             frame.source_indices.len()
