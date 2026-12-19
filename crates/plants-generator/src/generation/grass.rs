@@ -448,55 +448,20 @@ fn generate_sunflower_tuft(config: &PlantConfig, seed: Seed) -> GrassTuft {
     // Тёмная центральная часть корзинки.
     let disk_radius = flower_radius * 0.55;
 
+    let angle_step = std::f32::consts::TAU / petals as f32;
+    let radial = |angle: f32| flower_right * angle.cos() + flower_up * angle.sin();
+    let rim: Vec<_> = (0..petals)
+        .map(|i| flower_center + radial(i as f32 * angle_step) * disk_radius)
+        .collect();
+
     for i in 0..petals {
-        let a0 = std::f32::consts::TAU * i as f32 / petals as f32;
-        let a1 = std::f32::consts::TAU * (i + 1) as f32 / petals as f32;
+        let left = rim[i];
+        let right = rim[(i + 1) % petals];
+        let tip = flower_center + radial((i as f32 + 0.5) * angle_step) * flower_radius;
 
-        let p0 = flower_center;
-
-        let p1 = flower_center
-            + flower_right * (a0.cos() * disk_radius)
-            + flower_up * (a0.sin() * disk_radius);
-
-        let p2 = flower_center
-            + flower_right * (a1.cos() * disk_radius)
-            + flower_up * (a1.sin() * disk_radius);
-
-        brown_faces.push(
-            Polygon::triangle(p0, p1, p2)
-                .oriented(flower_forward),
-        );
-    }
-
-    // Крупные лепестки вокруг центрального диска.
-    for i in 0..petals {
-        let angle =
-            std::f32::consts::TAU * i as f32 / petals as f32;
-
-        let radial =
-            flower_right * angle.cos()
-            + flower_up * angle.sin();
-
-        let tangent =
-            flower_right * -angle.sin()
-            + flower_up * angle.cos();
-
-        let petal_base =
-            flower_center + radial * (disk_radius * 0.82);
-
-        let petal_tip =
-            flower_center + radial * flower_radius;
-
-        let petal_half_width = flower_radius * 0.12;
-
-        let p0 = petal_base - tangent * petal_half_width;
-        let p1 = petal_base + tangent * petal_half_width;
-        let p2 = petal_tip;
-
-        yellow_faces.push(
-            Polygon::triangle(p0, p1, p2)
-                .oriented(flower_forward),
-        );
+        // Диск и лепесток имеют общее ребро.
+        brown_faces.push(Polygon::triangle(flower_center, left, right));
+        yellow_faces.push(Polygon::triangle(right, left, tip));
     }
 
     // Облако точек подсолнуха повторяет форму растения:
@@ -547,16 +512,20 @@ fn generate_sunflower_tuft(config: &PlantConfig, seed: Seed) -> GrassTuft {
         }
 
     // Оставшиеся точки — по всей площади цветочной корзинки.
+    // У треугольников диска и лепестков общее основание. Отношение
+    // их площадей определяется расстоянием от основания до вершины.
+    let disk_apothem = disk_radius * (angle_step * 0.5).cos();
     while cloud.len() < pts {
-        let angle = rng.random_range(0.0..std::f32::consts::TAU);
-        let radius =
-            rng.random_range(0.0f32..1.0).sqrt() * flower_radius;
-
-        cloud.push(
-            flower_center
-                + flower_right * (angle.cos() * radius)
-                + flower_up * (angle.sin() * radius),
-        );
+        let sector = rng.random_range(0..petals);
+        let faces = if rng.random::<f32>() < disk_apothem / flower_radius {
+            &brown_faces
+        } else {
+            &yellow_faces
+        };
+        let vertices = faces[sector].points();
+        let along_edge = rng.random::<f32>();
+        let across_face = rng.random::<f32>().sqrt();
+        cloud.push(vertices[0].lerp(vertices[1].lerp(vertices[2], along_edge), across_face));
     }
 
     let part = Part::new(
@@ -589,6 +558,29 @@ fn generate_sunflower_tuft(config: &PlantConfig, seed: Seed) -> GrassTuft {
         height: height + flower_radius,
         radius: flower_radius.max(g.tuft_radius),
         blade_count: 1,
+    }
+}
+
+#[test]
+fn sunflower_petals_share_disk_edges() {
+    let seed = Seed::new(0);
+    let config = super::preset::resolve(PlantPreset::Sunflower, seed);
+    let tuft = generate_sunflower_tuft(&config, seed);
+    let disk = &tuft.part.children[0].faces;
+    let petals = &tuft.part.children[1].faces;
+
+    assert_eq!(disk.len(), 18);
+    assert_eq!(petals.len(), disk.len());
+    for (sector, petal) in disk.iter().zip(petals) {
+        let center = sector.points()[0];
+        let left = sector.points()[1];
+        let right = sector.points()[2];
+        assert_eq!(&petal.points()[..2], &[right, left]);
+        assert!(sector.normal().dot(petal.normal()) > 0.99);
+        let edge = right - left;
+        let inward = edge.cross(center - left);
+        let outward = edge.cross(petal.points()[2] - left);
+        assert!(inward.dot(outward) < 0.0);
     }
 }
 
