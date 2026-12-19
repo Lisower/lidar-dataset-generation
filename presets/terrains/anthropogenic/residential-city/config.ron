@@ -39,6 +39,13 @@
             min_water_distance: 0.0,
             max_water_distance: None,
         ),
+        (
+            id: "garage",
+            group: false,
+            weight: 1.0,
+            min_water_distance: 0.0,
+            max_water_distance: None,
+        ),
     ],
     trees: 10,
     bushes: 12,

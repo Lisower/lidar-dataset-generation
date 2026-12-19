@@ -269,8 +269,10 @@ fn streets_are_clear_and_facades_face_the_road() {
                 .iter()
                 .min_by(|a, b| a.distance(xy).total_cmp(&b.distance(xy)))
                 .unwrap();
-            let front = if matches!(preset, TerrainPreset::Farm | TerrainPreset::GarageCooperative) {
-                let wall = house.building.root.children[0].children.iter()
+            let front = if house.building.config.preset.is_outbuilding() {
+                let wall = house.building.root.children[0]
+                    .children
+                    .iter()
                     .find(|wall| wall.children.iter().any(|part| part.name == "ворота"))
                     .unwrap();
                 wall.transform.translation.truncate().normalize()

@@ -268,7 +268,7 @@ impl TerrainPresetData {
                 data.trees = 10;
                 data.placement.tree_clearance = 6.0;
                 data.placement.cluster_probability = 0.35;
-                data.tree_sources = ids(&["deciduous-tree", "pine"]);
+                data.tree_sources = ids(&["deciduous-tree", "pine", "oak"]);
             }
             HillSlope | TerracedSlope => {
                 data.trees = 0;
@@ -306,6 +306,14 @@ impl TerrainPresetData {
                 data.bushes = 12;
                 data.buildings = 4;
                 data.building_id = "apartment-block".into();
+                data.building_sources = vec![
+                    PresetSource::preset("apartment-block"),
+                    PresetSource::preset("multi-entrance"),
+                    PresetSource {
+                        weight: 0.5,
+                        ..PresetSource::preset("garage")
+                    },
+                ];
                 data.placement.settlement = Settlement::Grid;
                 data.grass_settings.density = GrassDensity::Sparse;
             }
@@ -314,7 +322,7 @@ impl TerrainPresetData {
                 data.buildings = if preset == Village { 9 } else { 14 };
                 data.building_id = "rectangular".into();
                 data.building_sources =
-                    ids(&["rectangular", "l-shaped", "annex", "cabin"]);
+                    ids(&["rectangular", "l-shaped", "annex", "cabin", "garage"]);
                 data.placement.settlement = if preset == Village {
                     Settlement::Village
                 } else {

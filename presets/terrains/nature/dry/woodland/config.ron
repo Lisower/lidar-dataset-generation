@@ -22,6 +22,13 @@
             min_water_distance: 0.0,
             max_water_distance: None,
         ),
+        (
+            id: "oak",
+            group: false,
+            weight: 1.0,
+            min_water_distance: 0.0,
+            max_water_distance: None,
+        ),
     ],
     bush_sources: [
         (
