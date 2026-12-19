@@ -34,6 +34,11 @@ macro_rules! terrain_presets {
 terrain_presets! {
     Desert => ("desert", "Ровная пустыня", Plain, "nature/dry"),
     Dunes => ("dunes", "Песчаные дюны", Plain, "nature/dry"),
+    SunflowerField => ("sunflower-field", "Подсолнечное поле", Plain, "anthropogenic"),
+    CornField => ("corn-field", "Кукурузное поле", Plain, "anthropogenic"),
+    OakGrove => ("oak-grove", "Дубрава", Plain, "nature/dry"),
+    Oasis => ("oasis", "Оазис", Pond, "nature/water"),
+    Airfield => ("airfield", "Аэродром с ангарами", Plain, "anthropogenic"),
     Field => ("field", "Поле с редкими деревьями", Plain, "nature/dry"),
     OpenField => ("open-field", "Открытое поле", Plain, "nature/dry"),
     Forest => ("forest", "Лиственный лес", Plain, "nature/dry"),
@@ -73,6 +78,7 @@ pub enum Settlement {
     Village,
     Grid,
     Cabin,
+    Airfield,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -248,6 +254,32 @@ impl TerrainPresetData {
                 data.grass = 0;
                 data.grass_settings.density = GrassDensity::None;
             }
+            SunflowerField | CornField => {
+                data.trees = 0;
+                data.bushes = 0;
+                data.grass_id = if preset == SunflowerField {
+                    "sunflower"
+                } else {
+                    "corn"
+                }
+                .into();
+                data.grass = 1800;
+                data.grass_settings.density = GrassDensity::Legacy;
+            }
+            OakGrove => {
+                data.trees = 32;
+                data.tree_id = "oak".into();
+                data.placement.tree_clearance = 1.5;
+            }
+            Airfield => {
+                data.trees = 0;
+                data.bushes = 0;
+                data.buildings = 3;
+                data.building_id = "hangar".into();
+                data.placement.settlement = Settlement::Airfield;
+                data.placement.setback = 1.0;
+                data.grass_settings.density = GrassDensity::Sparse;
+            }
             Field => {
                 data.trees = 2;
                 data.tree_count_range = Some((1, 3));
@@ -371,6 +403,20 @@ impl TerrainPresetData {
             if matches!(preset, RiverOpen | PondOpen | CoastOpen | WaterfallOpen) {
                 data.trees = 0;
             }
+        }
+        if preset == Oasis {
+            data.sandy_ground = true;
+            data.trees = 18;
+            data.bushes = 5;
+            data.tree_sources = ids(&["palm", "palm-coconuts"]);
+            data.bush_sources = ids(&["bush"]);
+            for source in data.tree_sources.iter_mut().chain(&mut data.bush_sources) {
+                source.min_water_distance = 2.0;
+                source.max_water_distance = Some(13.0);
+            }
+            data.grass_sources = ids(&["tall-grass"]);
+            data.grass_sources[0].max_water_distance = Some(9.0);
+            data.grass_settings.density = GrassDensity::Sparse;
         }
         if preset == Beach {
             data.trees = 16;

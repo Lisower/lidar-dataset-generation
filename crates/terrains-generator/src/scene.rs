@@ -14,7 +14,7 @@ use plants_generator::generation::{
     instances::{GrassField, GrassInstance},
 };
 use plants_generator::{PlacedPlant, Plant, PlantConfig, PlantPreset};
-use rand::RngExt;
+use rand::{RngExt, seq::SliceRandom};
 use std::{
     f32::consts::{FRAC_PI_2, TAU},
     path::Path,
@@ -28,7 +28,7 @@ pub struct PlacedBuilding {
     pub building: Building,
     pub footprint: Occupancy,
 }
-/// Logical corridors only: no road meshes or generated road geometry.
+/// A corridor reserved for transport infrastructure.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RoadCorridor {
     pub start: Vec2,
@@ -158,6 +158,7 @@ fn buildings(items: Vec<Candidate>) -> Result<Vec<(Candidate, BuildingConfig)>, 
                         "apartment-block" => BuildingPreset::ApartmentBlock,
                         "multi-entrance" => BuildingPreset::MultiEntranceApartment,
                         "garage" => BuildingPreset::Garage,
+                        "hangar" => BuildingPreset::Hangar,
                         "barn" => BuildingPreset::Barn,
                         "skyscraper" => BuildingPreset::Skyscraper,
                         id => return Err(format!("Неизвестный пресет здания '{id}'")),
@@ -271,7 +272,9 @@ pub fn try_generate_from_data(
             profile: Profile::new(nodes, true),
         }));
     }
-    if data.buildings > 0 {
+    if preset == TerrainPreset::Airfield && data.regenerate_landscape {
+        config.noise.amplitude = 0.0;
+    } else if data.buildings > 0 {
         config.noise.amplitude = config.noise.amplitude.min(0.20);
     }
     let landscape_name = chosen
@@ -436,7 +439,21 @@ pub fn try_generate_from_data(
     };
     let mut rng = seed.with_label("grass-positions").rng();
     let anchors = anchors(seed.with_label("grass-anchors"));
-    for _ in 0..grass_count {
+    let mut crop_slots = if matches!(
+        preset,
+        TerrainPreset::SunflowerField | TerrainPreset::CornField
+    ) {
+        let mut slots: Vec<_> = (-21..=21)
+            .flat_map(|row| {
+                (-22..=22).map(move |column| Vec2::new(column as f32 * 2.0, row as f32 * 2.1))
+            })
+            .collect();
+        slots.shuffle(&mut rng);
+        Some(slots.into_iter())
+    } else {
+        None
+    };
+    'grass: for _ in 0..grass_count {
         let choice_index = sources::choose(&grasses, |c| c.candidate.source.weight, &mut rng);
         let choice = &grasses[choice_index];
         let variant = choice_index * data.grass_settings.variants_per_preset
@@ -457,7 +474,14 @@ pub fn try_generate_from_data(
             max_slope_deg: data.placement.plant_slope_deg.min(40.0),
         };
         for _ in 0..30 {
-            let xy = vegetation_candidate(&anchors, data, &mut rng);
+            let xy = if let Some(slots) = &mut crop_slots {
+                let Some(slot) = slots.next() else {
+                    break 'grass;
+                };
+                slot + Vec2::new(rng.random_range(-0.15..0.15), rng.random_range(-0.10..0.10))
+            } else {
+                vegetation_candidate(&anchors, data, &mut rng)
+            };
             let distance = map.distance_to_water(xy);
             if distance < data.grass_settings.min_water_distance
                 || !choice.candidate.source.accepts_water_distance(distance)
@@ -536,6 +560,23 @@ fn street_layout(data: &TerrainPresetData, seed: Seed) -> Vec<RoadCorridor> {
                 width,
             },
         ],
+        Settlement::Airfield => vec![
+            RoadCorridor {
+                start: Vec2::new(-48.0, -22.0),
+                end: Vec2::new(48.0, -22.0),
+                width: 20.0,
+            },
+            RoadCorridor {
+                start: Vec2::new(-41.0, -12.0),
+                end: Vec2::new(-41.0, 5.0),
+                width,
+            },
+            RoadCorridor {
+                start: Vec2::new(-44.0, 5.0),
+                end: Vec2::new(44.0, 5.0),
+                width,
+            },
+        ],
         Settlement::Village => {
             let offset = rng.random_range(-5.0..5.0);
             vec![
@@ -569,6 +610,16 @@ fn house_candidate(
         return (
             Vec2::new(rng.random_range(-40.0..40.0), rng.random_range(-40.0..40.0)),
             rng.random_range(0.0..TAU),
+        );
+    }
+    if data.placement.settlement == Settlement::Airfield {
+        let apron = &roads[2];
+        return (
+            Vec2::new(
+                rng.random_range(-42.0..42.0),
+                apron.start.y + apron.width * 0.5 + radius + data.placement.setback + 0.4,
+            ),
+            0.0,
         );
     }
     let road = &roads[rng.random_range(0..roads.len())];
