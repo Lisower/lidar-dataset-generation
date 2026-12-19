@@ -269,8 +269,10 @@ fn streets_are_clear_and_facades_face_the_road() {
                 .iter()
                 .min_by(|a, b| a.distance(xy).total_cmp(&b.distance(xy)))
                 .unwrap();
-            let front = if matches!(preset, TerrainPreset::Farm | TerrainPreset::GarageCooperative) {
-                let wall = house.building.root.children[0].children.iter()
+            let front = if house.building.config.preset.is_outbuilding() {
+                let wall = house.building.root.children[0]
+                    .children
+                    .iter()
                     .find(|wall| wall.children.iter().any(|part| part.name == "ворота"))
                     .unwrap();
                 wall.transform.translation.truncate().normalize()
@@ -531,6 +533,137 @@ fn deserts_are_bare_and_only_dunes_have_high_ridges() {
             assert!(relief > 1.5);
         } else {
             assert!(relief < 0.5);
+        }
+    }
+}
+
+#[test]
+fn new_terrain_scenes_have_their_defining_features_with_and_without_catalogue() {
+    use buildings_generator::generation::config::BuildingPreset;
+
+    let catalogue = root();
+    let store = PresetStore::discover("terrains", &catalogue);
+    for root in [None, Some(catalogue.as_path())] {
+        let config_for = |preset: TerrainPreset| {
+            if root.is_some() {
+                let meta = store
+                    .presets
+                    .iter()
+                    .find(|meta| meta.id == preset.name())
+                    .unwrap();
+                load_preset_config::<TerrainPresetData>(meta).unwrap()
+            } else {
+                TerrainPresetData::from_preset(preset)
+            }
+        };
+        let generate = |preset: TerrainPreset| {
+            try_generate_from_data(&config_for(preset), Seed::new(42), root).expect(preset.name())
+        };
+
+        for preset in [TerrainPreset::SunflowerField, TerrainPreset::CornField] {
+            let scene = generate(preset);
+            assert!(scene.grass.instances.len() > 900, "{preset:?}");
+            assert!(scene.grass.instances.iter().all(|instance| {
+                let y = instance.position.y;
+                (y - (y / 2.1).round() * 2.1).abs() <= 0.101
+            }));
+        }
+        let grove = generate(TerrainPreset::OakGrove);
+        assert!(grove.trees.len() > 8);
+        assert!(
+            grove
+                .trees
+                .iter()
+                .all(|tree| tree.plant.preset == PlantPreset::Oak)
+        );
+        let mixed = generate(TerrainPreset::Woodland);
+        assert!(
+            mixed
+                .trees
+                .iter()
+                .any(|tree| tree.plant.preset == PlantPreset::Oak)
+        );
+        assert!(
+            mixed
+                .trees
+                .iter()
+                .any(|tree| tree.plant.preset == PlantPreset::Pine)
+        );
+
+        let oasis = generate(TerrainPreset::Oasis);
+        assert!(oasis.sandy_ground);
+        assert!(!oasis.landscape.water_cloud.is_empty());
+        assert!(!oasis.trees.is_empty());
+        let map = PlacementMap::new(&oasis.landscape);
+        for tree in &oasis.trees {
+            assert!(matches!(
+                tree.plant.preset,
+                PlantPreset::Palm | PlantPreset::PalmCoconuts
+            ));
+            assert!((2.0..=13.0).contains(&map.distance_to_water(tree.position)));
+        }
+
+        let airfield = generate(TerrainPreset::Airfield);
+        assert_eq!(airfield.roads[0].width, 20.0);
+        assert!(!airfield.buildings.is_empty());
+        for hangar in &airfield.buildings {
+            assert_eq!(hangar.building.config.preset, BuildingPreset::Hangar);
+            assert!(hangar.position.y > airfield.roads[2].start.y);
+            assert!(
+                airfield.footprints[..airfield.roads.len()]
+                    .iter()
+                    .all(|road| !road.intersects(&hangar.footprint))
+            );
+        }
+        for (city, expected_building) in [
+            (TerrainPreset::Village, BuildingPreset::Garage),
+            (TerrainPreset::ResidentialCity, BuildingPreset::Garage),
+            (
+                TerrainPreset::ApartmentCity,
+                BuildingPreset::MultiEntranceApartment,
+            ),
+        ] {
+            let mut data = config_for(city);
+            data.trees = 0;
+            data.bushes = 0;
+            data.grass_settings.density = GrassDensity::None;
+            let found = [42, 17, 9, 1].into_iter().any(|seed| {
+                try_generate_from_data(&data, Seed::new(seed), root)
+                    .expect(city.name())
+                    .buildings
+                    .iter()
+                    .any(|house| house.building.config.preset == expected_building)
+            });
+            assert!(found, "{city:?}: {expected_building:?}");
+        }
+    }
+}
+
+#[test]
+fn mixed_forest_contains_oak_pine_and_other_deciduous_trees_with_or_without_catalogue() {
+    let catalogue = root();
+    let store = PresetStore::discover("terrains", &catalogue);
+    let meta = store
+        .presets
+        .iter()
+        .find(|meta| meta.id == "mixed-forest")
+        .unwrap();
+    let builtin = TerrainPresetData::from_preset(TerrainPreset::MixedForest);
+    let from_ron = load_preset_config::<TerrainPresetData>(meta).unwrap();
+    assert_eq!(builtin, from_ron);
+    for (mut data, root) in [(builtin, None), (from_ron, Some(catalogue.as_path()))] {
+        data.bushes = 0;
+        data.grass_settings.density = GrassDensity::None;
+        let scene = try_generate_from_data(&data, Seed::new(42), root).unwrap();
+        for species in [
+            PlantPreset::Oak,
+            PlantPreset::Pine,
+            PlantPreset::DeciduousTree,
+        ] {
+            assert!(
+                scene.trees.iter().any(|tree| tree.plant.preset == species),
+                "{species:?}"
+            );
         }
     }
 }

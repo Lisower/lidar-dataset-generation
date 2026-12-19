@@ -1,5 +1,5 @@
 //! Composition only: reuses the team's existing Bevy camera, controls and renderers.
-//! No custom terrain, plant, building or point-cloud renderer is implemented here.
+//! Adds paved strips to airfield scenes.
 
 use rand::RngExt;
 use std::f32::consts::FRAC_PI_2;
@@ -406,6 +406,34 @@ fn build_scene(
         spawn_landscape(commands, meshes, materials, &scene.landscape)
     };
     commands.entity(root).add_child(ground.root);
+
+    if scene.preset == TerrainPreset::Airfield {
+        let asphalt = materials.add(StandardMaterial {
+            base_color: Color::srgb(0.27, 0.27, 0.28),
+            perceptual_roughness: 0.95,
+            ..default()
+        });
+        for (index, road) in scene.roads.iter().enumerate() {
+            let axis = road.end - road.start;
+            let center = (road.start + road.end) * 0.5;
+            let height = scene.landscape.heightfield.height_at(center.x, center.y);
+            let strip = commands
+                .spawn((
+                    Mesh3d(meshes.add(Plane3d::default().mesh().size(axis.length(), road.width))),
+                    MeshMaterial3d(asphalt.clone()),
+                    Transform::from_xyz(center.x, height + 0.02 + index as f32 * 0.001, -center.y)
+                        .with_rotation(Quat::from_rotation_y(axis.to_angle())),
+                    LandscapeMesh,
+                    Name::new(if index == 0 {
+                        "Взлётная полоса"
+                    } else {
+                        "Рулёжная дорожка"
+                    }),
+                ))
+                .id();
+            commands.entity(root).add_child(strip);
+        }
+    }
 
     for tree in &scene.trees {
         add_plant(
