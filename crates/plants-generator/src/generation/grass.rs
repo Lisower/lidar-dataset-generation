@@ -12,7 +12,7 @@ use bevy::{
 };
 use rand::RngExt;
 
-use generation_core::geometry::Polygon;
+use generation_core::geometry::{Polygon, n_gon_polygon};
 use generation_core::{PointCloud, Seed};
 
 use super::config::{PlantConfig, PlantPreset};
@@ -592,6 +592,88 @@ fn generate_sunflower_tuft(config: &PlantConfig, seed: Seed) -> GrassTuft {
     }
 }
 
+/// Два поперечных сечения и сужения к обоим концам початка.
+fn add_corn_cob(
+    faces: &mut Vec<Polygon>,
+    cloud: &mut Vec<Vec3>,
+    base: Vec3,
+    tip: Vec3,
+    radius: f32,
+    rng: &mut impl RngExt,
+) {
+    const LOWER: f32 = 0.15;
+    const UPPER: f32 = 0.75;
+    let ring = n_gon_polygon(8, radius, tip - base, Vec3::X);
+    let section = |i: usize| {
+        let offset = ring.points()[i % ring.len()];
+        (
+            base.lerp(tip, LOWER) + offset,
+            base.lerp(tip, UPPER) + offset * 0.8,
+        )
+    };
+
+    for i in 0..ring.len() {
+        let (lo_a, hi_a) = section(i);
+        let (lo_b, hi_b) = section(i + 1);
+        faces.push(Polygon::triangle(base, lo_b, lo_a));
+        faces.push(Polygon::quad(lo_a, lo_b, hi_b, hi_a));
+        faces.push(Polygon::triangle(hi_a, hi_b, tip));
+    }
+
+    // Точки на тех же гранях с учётом наклона оси початка.
+    for _ in 0..12 {
+        let i = rng.random_range(0..ring.len());
+        let (lo_a, hi_a) = section(i);
+        let (lo_b, hi_b) = section(i + 1);
+        let v = rng.random_range(0.0..1.0);
+        let lo = lo_a.lerp(lo_b, v);
+        let hi = hi_a.lerp(hi_b, v);
+        let t = rng.random_range(0.0..1.0);
+        cloud.push(if t < LOWER {
+            base.lerp(lo, t / LOWER)
+        } else if t < UPPER {
+            lo.lerp(hi, (t - LOWER) / (UPPER - LOWER))
+        } else {
+            hi.lerp(tip, (t - UPPER) / (1.0 - UPPER))
+        });
+    }
+}
+
+#[test]
+fn corn_cob_is_closed_and_points_lie_on_its_surface() {
+    let mut faces = Vec::new();
+    let mut cloud = Vec::new();
+    let tip = Vec3::new(0.07, 0.02, 0.25);
+    add_corn_cob(
+        &mut faces,
+        &mut cloud,
+        Vec3::ZERO,
+        tip,
+        0.04,
+        &mut Seed::new(1).rng(),
+    );
+
+    assert_eq!(cloud.len(), 12);
+    for face in &faces {
+        let p = face.points();
+        assert!(face.normal().dot(p[0] - tip * 0.5) > 0.0);
+        for i in 0..p.len() {
+            let (a, b) = (p[i], p[(i + 1) % p.len()]);
+            assert!(faces.iter().any(|other| {
+                let q = other.points();
+                (0..q.len()).any(|j| q[j] == b && q[(j + 1) % q.len()] == a)
+            }));
+        }
+    }
+    for point in cloud {
+        let distance = faces
+            .iter()
+            .map(|face| face.normal().dot(point - face.points()[0]))
+            .fold(f32::NEG_INFINITY, f32::max);
+        assert!(distance.abs() < 1e-6);
+    }
+}
+
 /// Сгенерировать кукурузу: высокий прочный стебель,
 /// широкие листья, початки и верхушечная метёлка.
 fn generate_corn_tuft(config: &PlantConfig, seed: Seed) -> GrassTuft {
@@ -701,9 +783,8 @@ fn generate_corn_tuft(config: &PlantConfig, seed: Seed) -> GrassTuft {
     }
 
     // Початки. Располагаем их в средней и верхней части растения.
-    let mut corn_cobs: Vec<(Vec3, Vec3, f32, f32)> = Vec::new();
-
     let cob_count = 2usize;
+    let mut corn_cobs = Vec::with_capacity(cob_count);
 
     for i in 0..cob_count {
         let t = if i == 0 { 0.48 } else { 0.64 };
@@ -726,18 +807,7 @@ fn generate_corn_tuft(config: &PlantConfig, seed: Seed) -> GrassTuft {
                 + outward * (cob_length * 0.28)
                 + Vec3::Z * (cob_length * 0.92);
 
-        // Початок изображаем вытянутым ромбом.
-        let cob_mid = (cob_base + cob_tip) * 0.5;
-
-        cob_faces.push(
-            Polygon::quad(
-                cob_base,
-                cob_mid + across * cob_half_width,
-                cob_tip,
-                cob_mid - across * cob_half_width,
-            )
-            .oriented(Vec3::Z),
-        );
+        corn_cobs.push((cob_base, cob_tip, cob_half_width));
 
         // Зелёные листья-обёртки вокруг основания початка.
         let husk_length = cob_length * 1.15;
@@ -755,13 +825,6 @@ fn generate_corn_tuft(config: &PlantConfig, seed: Seed) -> GrassTuft {
             )
             .oriented(Vec3::Z),
         );
-
-        corn_cobs.push((
-            cob_base,
-            cob_tip,
-            cob_length,
-            cob_half_width,
-        ));
     }
 
     // Верхушечная метёлка.
@@ -863,26 +926,8 @@ fn generate_corn_tuft(config: &PlantConfig, seed: Seed) -> GrassTuft {
         );
     }
 
-    // Початки.
-    for &(cob_base, cob_tip, _cob_length, cob_half_width) in &corn_cobs {
-        for _ in 0..12 {
-            let t = rng.random_range(0.0..1.0);
-            let center = cob_base + (cob_tip - cob_base) * t;
-
-            let angle = rng.random_range(0.0..std::f32::consts::TAU);
-            let radius =
-                rng.random_range(0.0..cob_half_width)
-                    * (std::f32::consts::PI * t).sin().max(0.25);
-
-            cloud.push(
-                center
-                    + Vec3::new(
-                        angle.cos() * radius,
-                        angle.sin() * radius,
-                        0.0,
-                    ),
-            );
-        }
+    for (base, tip, radius) in corn_cobs {
+        add_corn_cob(&mut cob_faces, &mut cloud, base, tip, radius, &mut rng);
     }
 
     // Остаток точек — метёлка.
