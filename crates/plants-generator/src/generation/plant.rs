@@ -96,6 +96,7 @@ impl Plant {
 
             let (_, faces, cloud) = &mut by_color[bucket];
             let midpoint = p0 + offset * 0.5;
+            let section = branch_section(config.preset, end.level, end.branch_id, axis);
             let polygons = if config.preset == PlantPreset::CactusSmall {
                 cactus_small_polygons(
                     r0,
@@ -133,12 +134,12 @@ impl Plant {
                     axis,
                 )
             } else {
-                cone_side_polygons(r0, r1, height, sides, axis)
+                cone_side_polygons(r0, r1, height, sides, axis, section)
             };
             for poly in polygons {
                 faces.push(translate_polygon(&poly, midpoint));
             }
-                        if config.preset == PlantPreset::CactusSmall {
+            if config.preset == PlantPreset::CactusSmall {
                 cloud.extend(cactus_small_cloud(
                     r0,
                     r1,
@@ -153,6 +154,7 @@ impl Plant {
                     r1,
                     height,
                     axis,
+                    section,
                     p0,
                     config.point_step,
                 ));
@@ -296,12 +298,27 @@ fn clamp_cloud_to_ground(mut cloud: PointCloud) -> PointCloud {
     cloud
 }
 
+/// Полуоси поперечного сечения в единицах радиуса ветки.
+fn branch_section(preset: PlantPreset, level: usize, branch_id: usize, axis: Vec3) -> (Vec3, Vec3) {
+    // В обеих таблицах пальм с уровня 4 ветви 1 и 2 — боковые листочки
+    // вайи, 0 — её стержень, 3 — кокос. Расширяем только листочки по горизонтали.
+    if matches!(preset, PlantPreset::Palm | PlantPreset::PalmCoconuts)
+        && level >= 4
+        && matches!(branch_id, 1 | 2)
+    {
+        let width = Vec3::Z.cross(axis).try_normalize().unwrap_or(Vec3::X);
+        return (width * 2.0, axis.cross(width));
+    }
+    basis(axis)
+}
+
 /// Сегмент ветки, посаженный в `p0` (локальные координаты растения).
 fn branch_cone_cloud(
     r0: f32,
     r1: f32,
     height: f32,
     axis: Vec3,
+    (u, v): (Vec3, Vec3),
     p0: Vec3,
     step: f32,
 ) -> Vec<Vec3> {
@@ -309,7 +326,6 @@ fn branch_cone_cloud(
         return Vec::new();
     }
     let rings = (height / step).round().max(1.0) as usize;
-    let (u, v) = basis(axis);
     let mut out = Vec::new();
     for k in 0..=rings {
         let t = k as f32 / rings as f32;
@@ -797,8 +813,8 @@ fn cone_side_polygons(
     height: f32,
     sides: usize,
     axis: Vec3,
+    (u, v): (Vec3, Vec3),
 ) -> Vec<Polygon> {
-    let (u, v) = basis(axis);
     let z0 = -height * 0.5;
     let z1 = height * 0.5;
     let step = std::f32::consts::TAU / sides as f32;
@@ -849,4 +865,37 @@ fn basis(axis: Vec3) -> (Vec3, Vec3) {
     let u = axis.cross(arbitrary).normalize();
     let v = axis.cross(u).normalize();
     (u, v)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_palm_leaflets_widen_without_thickening() {
+        let axis = Vec3::new(0.6, 0.0, -0.8);
+        for preset in [PlantPreset::Palm, PlantPreset::PalmCoconuts] {
+            for id in [1, 2] {
+                let section = branch_section(preset, 4, id, axis);
+                let mesh = cone_side_polygons(1.0, 1.0, 1.0, 16, axis, section);
+                let cloud = branch_cone_cloud(1.0, 1.0, 1.0, axis, section, Vec3::ZERO, 0.1);
+                let thickness = axis.cross(Vec3::Y);
+                for points in [
+                    mesh.iter()
+                        .flat_map(|p| p.points().iter().copied())
+                        .collect::<Vec<_>>(),
+                    cloud,
+                ] {
+                    let span =
+                        |dir: Vec3| points.iter().map(|p| p.dot(dir).abs()).fold(0.0, f32::max);
+                    assert!((span(Vec3::Y) - 2.0).abs() < 0.01);
+                    assert!((span(thickness) - 1.0).abs() < 0.01);
+                }
+            }
+            for (level, id) in [(0, 0), (3, 1), (4, 0), (4, 3)] {
+                assert_eq!(branch_section(preset, level, id, axis), basis(axis));
+            }
+        }
+        assert_eq!(branch_section(PlantPreset::Oak, 4, 1, axis), basis(axis));
+    }
 }
