@@ -638,3 +638,32 @@ fn new_terrain_scenes_have_their_defining_features_with_and_without_catalogue() 
         }
     }
 }
+
+#[test]
+fn mixed_forest_contains_oak_pine_and_other_deciduous_trees_with_or_without_catalogue() {
+    let catalogue = root();
+    let store = PresetStore::discover("terrains", &catalogue);
+    let meta = store
+        .presets
+        .iter()
+        .find(|meta| meta.id == "mixed-forest")
+        .unwrap();
+    let builtin = TerrainPresetData::from_preset(TerrainPreset::MixedForest);
+    let from_ron = load_preset_config::<TerrainPresetData>(meta).unwrap();
+    assert_eq!(builtin, from_ron);
+    for (mut data, root) in [(builtin, None), (from_ron, Some(catalogue.as_path()))] {
+        data.bushes = 0;
+        data.grass_settings.density = GrassDensity::None;
+        let scene = try_generate_from_data(&data, Seed::new(42), root).unwrap();
+        for species in [
+            PlantPreset::Oak,
+            PlantPreset::Pine,
+            PlantPreset::DeciduousTree,
+        ] {
+            assert!(
+                scene.trees.iter().any(|tree| tree.plant.preset == species),
+                "{species:?}"
+            );
+        }
+    }
+}

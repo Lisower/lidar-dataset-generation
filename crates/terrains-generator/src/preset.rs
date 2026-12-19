@@ -47,6 +47,7 @@ terrain_presets! {
     ConiferForest => ("conifer-forest", "Хвойный лес", Plain, "nature/dry"),
     ConiferSlope => ("conifer-slope", "Хвойный лес на склоне", Slope, "nature/dry"),
     ConiferTerraces => ("conifer-terraces", "Хвойный лес на террасах", MultiLevel, "nature/dry"),
+    MixedForest => ("mixed-forest", "Смешанный лес", Plain, "nature/dry"),
     Woodland => ("woodland", "Редколесье", Plain, "nature/dry"),
     WoodlandSlope => ("woodland-slope", "Редколесье на склоне", Slope, "nature/dry"),
     WoodlandTerraces => ("woodland-terraces", "Редколесье на террасах", MultiLevel, "nature/dry"),
@@ -296,6 +297,13 @@ impl TerrainPresetData {
                 data.grass_settings.density = GrassDensity::Dense;
                 data.grass_sources = ids(&["tall-grass"]);
             }
+            MixedForest => {
+                data.trees = 34;
+                data.bushes = 20;
+                data.placement.tree_clearance = 1.0;
+                data.tree_sources = ids(&["deciduous-tree", "pine", "oak"]);
+                data.grass_settings.density = GrassDensity::Dense;
+            }
             Woodland | WoodlandSlope | WoodlandTerraces => {
                 data.trees = 10;
                 data.placement.tree_clearance = 6.0;
@@ -381,6 +389,7 @@ impl TerrainPresetData {
             ConiferForest
                 | ConiferSlope
                 | ConiferTerraces
+                | MixedForest
                 | Woodland
                 | WoodlandSlope
                 | WoodlandTerraces
