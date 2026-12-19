@@ -1,0 +1,6 @@
+(
+    id: "storage-tank",
+    name: "Резервуар",
+    description: "",
+    kind: "storage-tank",
+)

@@ -553,7 +553,14 @@ fn outbuildings_use_their_roof_sets_and_clear_wide_gate_openings() {
             BuildingPreset::Garage,
             vec![RoofStyle::Flat, RoofStyle::Gable, RoofStyle::Shed],
         ),
-        (BuildingPreset::Barn, vec![RoofStyle::Gable]),
+        (
+            BuildingPreset::Barn,
+            vec![
+                RoofStyle::Gable,
+                RoofStyle::HalfHipGable,
+                RoofStyle::Gambrel,
+            ],
+        ),
     ] {
         let mut seen = std::collections::HashSet::new();
         for seed in 0..40 {
@@ -641,4 +648,266 @@ fn outbuilding_presets_deserialize() {
         let cfg: BuildingConfig = ron::from_str(text).unwrap();
         assert_eq!(cfg.preset, preset);
     }
+}
+
+#[test]
+fn main_facade_and_upper_windows_match_the_entrances() {
+    use crate::{BuildingElementKind, BuildingPreset};
+
+    let mut observed = false;
+    for seed in 0..8 {
+        let mut cfg = config(seed);
+        cfg.preset = BuildingPreset::MultiEntranceApartment;
+        let building = Building::generate(&cfg);
+        let front = building.front_facade();
+        let entrances: Vec<_> = building
+            .elements()
+            .filter(|e| {
+                e.kind == BuildingElementKind::Door && e.position().z < building.floor_height
+            })
+            .map(|e| e.position())
+            .collect();
+        assert_eq!(entrances.len(), building.entrance_count as usize);
+        assert!(entrances.contains(&building.front_position()));
+        assert!(entrances.iter().all(|p| p.dot(front.outward()) > 0.0));
+        observed |= building.windows().any(|window| {
+            let p = window.position();
+            p.z > building.floor_height
+                && entrances
+                    .iter()
+                    .any(|door| (p.truncate() - door.truncate()).length() < 1e-4)
+        });
+    }
+    assert!(observed);
+}
+
+#[test]
+fn pitched_soffits_cover_each_corner_and_barn_can_omit_all_windows() {
+    use crate::BuildingPreset;
+    use crate::generation::roof::roof_faces;
+    use bevy::math::Vec3;
+
+    let mut cfg = config(0);
+    for style in RoofStyle::ALL
+        .into_iter()
+        .filter(|style| style.is_pitched())
+    {
+        let faces = roof_faces(style, 10.0, 8.0, 0.5, 25.0, &cfg, 0.0);
+        for x in [-5.5, 5.5] {
+            for y in [-4.5, 4.5] {
+                let corner = Vec3::new(x, y, -cfg.roof_thickness);
+                assert!(
+                    faces
+                        .iter()
+                        .any(|face| face.normal().z < -0.99 && face.points().contains(&corner))
+                );
+            }
+        }
+    }
+    cfg.preset = BuildingPreset::Barn;
+    cfg.gable_window_probability = 1.0;
+    cfg.windowless_probability = 1.0;
+    assert!((0..12).all(|seed| {
+        cfg.seed = Seed::new(seed);
+        Building::generate(&cfg).windows().next().is_none()
+    }));
+    cfg.windowless_probability = 0.0;
+    assert!((0..12).any(|seed| {
+        cfg.seed = Seed::new(seed);
+        Building::generate(&cfg)
+            .windows()
+            .any(|window| window.kind == crate::BuildingElementKind::GableWindow)
+    }));
+}
+
+#[test]
+fn special_presets_load_and_generate_valid_geometry() {
+    use crate::{BuildingElementKind, BuildingPreset};
+    use std::collections::HashSet;
+    use std::path::Path;
+
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../presets/buildings");
+    for (relative, preset) in [
+        ("outbuildings/silo", BuildingPreset::Silo),
+        ("outbuildings/water-tower", BuildingPreset::WaterTower),
+        ("outbuildings/storage-tank", BuildingPreset::StorageTank),
+        ("outbuildings/cistern", BuildingPreset::Cistern),
+        ("outbuildings/well", BuildingPreset::Well),
+        ("landmarks/rotunda", BuildingPreset::Rotunda),
+        ("landmarks/tower", BuildingPreset::Tower),
+        ("landmarks/lighthouse", BuildingPreset::Lighthouse),
+        ("landmarks/church", BuildingPreset::Church),
+        ("landmarks/pagoda", BuildingPreset::Pagoda),
+        ("houses/bungalow", BuildingPreset::Bungalow),
+    ] {
+        let path = root.join(relative).join("config.ron");
+        let mut cfg: BuildingConfig =
+            ron::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        assert_eq!(cfg.preset, preset);
+        cfg.point_step = 0.5;
+        cfg.point_jitter = 0.0;
+        let mut roofs = HashSet::new();
+        let mut water = HashSet::new();
+        for seed in 0..18 {
+            cfg.seed = Seed::new(seed);
+            let building = Building::generate(&cfg);
+            assert!(!building.point_cloud.is_empty());
+            assert!(
+                building
+                    .point_cloud
+                    .points
+                    .iter()
+                    .all(|p| p.position.is_finite())
+            );
+            assert!(building.total_height().is_finite());
+            for element in building.elements() {
+                for face in &element.part.faces {
+                    let normal = face.normal();
+                    assert!(
+                        normal.is_finite() && normal.length() > 0.99,
+                        "{preset:?}: {} {face:?}",
+                        element.part.name
+                    );
+                }
+            }
+            if preset == BuildingPreset::Church {
+                assert!(building.elements().any(|p| p.part.name == "roof-cross"));
+            }
+            if preset == BuildingPreset::Bungalow {
+                assert_eq!(
+                    building.over_water,
+                    building
+                        .elements()
+                        .any(|p| p.kind == BuildingElementKind::Support)
+                );
+            }
+            roofs.insert(building.roof);
+            water.insert(building.over_water);
+        }
+        assert_eq!(roofs.len(), preset.roof_styles().len(), "{preset:?}");
+        if preset == BuildingPreset::Bungalow {
+            assert_eq!(water.len(), 2);
+        }
+    }
+}
+
+#[test]
+fn churches_generate_one_three_or_five_separate_towers() {
+    use crate::{BuildingElementKind, BuildingPreset};
+    use bevy::math::Vec2;
+    use std::collections::HashSet;
+
+    let mut layouts = HashSet::new();
+    for seed in 0..48 {
+        let mut cfg = config(seed);
+        cfg.preset = BuildingPreset::Church;
+        cfg.point_step = 0.55;
+        let building = Building::generate(&cfg);
+        let roofs: Vec<_> = building
+            .elements()
+            .filter(|element| element.part.name == "radial-roof")
+            .collect();
+        let crosses: Vec<_> = building
+            .elements()
+            .filter(|element| element.kind == BuildingElementKind::RoofFinial)
+            .collect();
+        assert_eq!(crosses.len(), roofs.len());
+        assert!(matches!(roofs.len(), 1 | 3 | 5));
+        assert_eq!(
+            building
+                .elements()
+                .filter(|p| p.part.name == "church-arm-roof")
+                .count(),
+            4
+        );
+        assert!(building.elements().any(|p| p.part.name == "church-apse"));
+        assert!(
+            building
+                .windows()
+                .filter(|p| p.part.name == "church-window")
+                .count()
+                >= 6
+        );
+        layouts.insert(roofs.len());
+        assert_eq!(crosses[0].position().truncate(), Vec2::ZERO);
+        let mut footprints = Vec::new();
+        for (roof, cross) in roofs.iter().zip(&crosses) {
+            let center = roof.position().truncate();
+            let radius = roof
+                .part
+                .faces
+                .iter()
+                .flat_map(|face| face.points())
+                .map(|p| p.truncate().length())
+                .fold(0.0, f32::max);
+            assert_eq!(center, cross.position().truncate());
+            assert!(center == Vec2::ZERO || cross.position().z < crosses[0].position().z);
+            assert!(center.length() + radius < building.occupancy.shape.bounding_radius());
+            for &(other_center, other_radius) in &footprints {
+                assert!(center.distance(other_center) > radius + other_radius);
+            }
+            footprints.push((center, radius));
+        }
+        if layouts.len() == 3 {
+            break;
+        }
+    }
+    assert_eq!(layouts, HashSet::from([1, 3, 5]));
+}
+
+#[test]
+fn compound_houses_allow_clear_windows_and_opposite_shed_slopes() {
+    use crate::BuildingPreset;
+    use bevy::math::Vec3;
+
+    let mut saw_annex_window = false;
+    let mut saw_opposed_sheds = false;
+    for seed in 0..72 {
+        let mut cfg = config(seed);
+        cfg.preset = BuildingPreset::WithAnnex;
+        cfg.min_floors = 2;
+        cfg.max_floors = 3;
+        cfg.point_step = 0.6;
+        let building = Building::generate(&cfg);
+        let roof = building.root.children.last().unwrap();
+        let wing = roof
+            .children
+            .iter()
+            .find(|p| p.name == "wing-roof")
+            .unwrap();
+        let wing_top = wing
+            .faces
+            .iter()
+            .flat_map(|f| f.points())
+            .map(|p| p.z)
+            .fold(0.0, f32::max);
+        for window in building
+            .windows()
+            .filter(|e| e.part.name == "annex-upper-window")
+        {
+            saw_annex_window = true;
+            assert!(window.position().z > wing_top);
+        }
+        if building.roof == RoofStyle::Shed {
+            let normal = |part: &crate::generation::Part| {
+                part.faces
+                    .iter()
+                    .map(|f| f.normal())
+                    .find(|n| n.z > 0.0)
+                    .unwrap()
+            };
+            let main = roof
+                .children
+                .iter()
+                .find(|p| p.name == "main-roof")
+                .unwrap();
+            let a = normal(main).reject_from_normalized(Vec3::Z).normalize();
+            let b = normal(wing).reject_from_normalized(Vec3::Z).normalize();
+            saw_opposed_sheds |= a.dot(b) < -0.999;
+        }
+        if saw_annex_window && saw_opposed_sheds {
+            break;
+        }
+    }
+    assert!(saw_annex_window && saw_opposed_sheds);
 }

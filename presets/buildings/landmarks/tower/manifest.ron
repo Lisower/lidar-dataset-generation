@@ -1,0 +1,6 @@
+(
+    id: "tower",
+    name: "Башня",
+    description: "",
+    kind: "tower",
+)

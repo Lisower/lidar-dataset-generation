@@ -1,0 +1,6 @@
+(
+    id: "cistern",
+    name: "Цистерна",
+    description: "",
+    kind: "cistern",
+)

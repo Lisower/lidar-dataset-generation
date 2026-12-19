@@ -13,6 +13,9 @@ pub mod visual;
 #[cfg(test)]
 mod tests;
 
-pub use generation::{Building, BuildingColors, BuildingConfig, RoofStyle};
+pub use generation::{
+    Building, BuildingColors, BuildingConfig, BuildingElement, BuildingElementKind, BuildingPreset,
+    Facade, RoofStyle,
+};
 pub use plugin::BuildingPlugin;
 pub use visual::{BuildingRoot, PointCloudEntity, VisualMesh};

@@ -246,6 +246,22 @@ fn regenerate_building(
     let config = resolve_config(seed, fallback, store);
     let building = Building::generate(&config);
     let spawned = spawn_building(commands, meshes, materials, &building);
+    if building.over_water {
+        let surface = meshes.add(box_mesh(Vec3::new(200.0, 0.16, 200.0)));
+        let water = materials.add(StandardMaterial {
+            base_color: Color::srgb(0.12, 0.34, 0.43),
+            perceptual_roughness: 0.23,
+            ..default()
+        });
+        commands.entity(spawned.root).with_child((
+            Mesh3d(surface),
+            MeshMaterial3d(water),
+            Transform::from_xyz(0.0, 0.0, 0.13)
+                .with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)),
+            VisualMesh,
+            Name::new("Water surface"),
+        ));
+    }
 
     if let Some(orbit) = orbit {
         // Здание стоит вертикально вдоль мирового Y.
@@ -314,12 +330,18 @@ fn update_info(
         floors_word(building.floors),
         building.size.z,
     ));
-    lines.push(format!(
-        "Крыша: {} (наклон {:.0}°), свес {:.2} м",
-        building.roof.label(),
-        building.roof_pitch_deg,
-        building.overhang,
-    ));
+    if building.config.preset.is_special()
+        && building.config.preset != crate::BuildingPreset::Bungalow
+    {
+        lines.push(format!("Крыша: {}", building.roof.label()));
+    } else {
+        lines.push(format!(
+            "Крыша: {} (наклон {:.0}°), свес {:.2} м",
+            building.roof.label(),
+            building.roof_pitch_deg,
+            building.overhang,
+        ));
+    }
 
     let mut extras = Vec::new();
     if building.parapet {

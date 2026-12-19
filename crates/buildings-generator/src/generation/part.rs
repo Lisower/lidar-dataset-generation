@@ -59,7 +59,13 @@ impl Part {
         config: &BuildingConfig,
     ) -> Self {
         Self::boxed_step(
-            name, size, outward, color, transform, config, config.point_step,
+            name,
+            size,
+            outward,
+            color,
+            transform,
+            config,
+            config.point_step,
         )
     }
 
@@ -116,8 +122,10 @@ impl Part {
         config: &BuildingConfig,
         step: f32,
     ) -> Self {
-        let cloud_faces: Vec<Polygon> =
-            outwards.iter().map(|o| outer_face_polygon(size, *o)).collect();
+        let cloud_faces: Vec<Polygon> = outwards
+            .iter()
+            .map(|o| outer_face_polygon(size, *o))
+            .collect();
         Self::build_with_step(
             name,
             color,
@@ -207,7 +215,8 @@ impl Part {
         let mut out = self.cloud.clone();
         for child in &self.children {
             let mut child_cloud = child.collect_cloud();
-            child_cloud.transform_by(Mat4::from_rotation_translation(
+            child_cloud.transform_by(Mat4::from_scale_rotation_translation(
+                child.transform.scale,
                 child.transform.rotation,
                 child.transform.translation,
             ));

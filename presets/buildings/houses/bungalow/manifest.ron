@@ -1,0 +1,6 @@
+(
+    id: "bungalow",
+    name: "Бунгало",
+    description: "",
+    kind: "bungalow",
+)

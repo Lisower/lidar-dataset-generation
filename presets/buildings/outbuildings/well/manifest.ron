@@ -1,0 +1,6 @@
+(
+    id: "well",
+    name: "Колодец",
+    description: "",
+    kind: "well",
+)

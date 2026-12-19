@@ -49,6 +49,8 @@ pub struct Building {
     pub floor_height: f32,
     /// Число подъездов (входов с земли).
     pub entrance_count: u32,
+    /// Entrance-facing side in the building's Z-up coordinate system.
+    pub front: Facade,
 
     /// Тип крыши.
     pub roof: RoofStyle,
@@ -60,6 +62,8 @@ pub struct Building {
     pub parapet: bool,
     /// Есть мансарда.
     pub dormer: bool,
+    /// Whether to show water beneath the building in the standalone preview.
+    pub over_water: bool,
 
     /// Цвета элементов.
     pub colors: BuildingColors,
@@ -74,12 +78,19 @@ pub struct Building {
 impl Building {
     /// Сгенерировать здание по конфигурации (детерминированно от seed).
     pub fn generate(config: &BuildingConfig) -> Building {
+        if config.preset.is_special() {
+            return super::special::generate(config);
+        }
         if matches!(
             config.preset,
             super::config::BuildingPreset::LShaped | super::config::BuildingPreset::WithAnnex
         ) {
             return super::preset::generate(config);
         }
+        Self::generate_rectangular(config)
+    }
+
+    pub(super) fn generate_rectangular(config: &BuildingConfig) -> Building {
         use super::config::BuildingPreset;
         let tall = config.preset.is_tall();
         let outbuilding = config.preset.is_outbuilding();
@@ -138,7 +149,11 @@ impl Building {
         };
         let overhang = rng.random_range(config.roof_overhang_min..=config.roof_overhang_max);
         let parapet = roof == RoofStyle::Flat && rng.random::<f32>() < config.parapet_probability;
-        let dormer = roof.is_pitched() && rng.random::<f32>() < config.dormer_probability;
+        let dormer = roof == RoofStyle::Mansard
+            || (roof.is_pitched() && rng.random::<f32>() < config.dormer_probability);
+        let windowless = outbuilding
+            && config.seed.with_label("windowless").rng().random::<f32>()
+                < config.windowless_probability;
 
         // --- цвета ---
         let mut colors = BuildingColors {
@@ -286,7 +301,7 @@ impl Building {
                 // вертикали от этажа к этажу. Зоны двери и балкона не
                 // пересекаются, от углов и между собой окна не вплотную.
                 let mut reserved: Vec<(f32, f32)> = Vec::new();
-                if (floor_idx == 0 || tall) && facade == front {
+                if floor_idx == 0 && facade == front {
                     let half = config.door_width * 0.5 + 0.6;
                     reserved.extend(
                         entrance_offsets
@@ -299,6 +314,26 @@ impl Building {
                     let half = config.balcony_width * 0.5 + 0.5;
                     reserved.push((offset - half, offset + half));
                 }
+                let mut entrance_windows = Vec::new();
+                if tall && floor_idx > 0 && facade == front {
+                    let mut rng = seed.with_label("above-entrance-windows").rng();
+                    for &center in &entrance_offsets {
+                        let half = config.window_width * 0.5 + 0.15;
+                        if rng.random::<f32>() < 0.8
+                            && reserved
+                                .iter()
+                                .all(|&(a, b)| center + half <= a || center - half >= b)
+                        {
+                            entrance_windows.push(WindowSpec {
+                                center,
+                                width: config.window_width,
+                                z_from_center: 0.0,
+                            });
+                            let spacing = (config.window_gap * 0.5).max(0.15);
+                            reserved.push((center - half - spacing, center + half + spacing));
+                        }
+                    }
+                }
                 let mut windows = window_specs(
                     seed.with_label(&format!(
                         "окна-{}-{}",
@@ -309,9 +344,10 @@ impl Building {
                     config,
                     &reserved,
                 );
+                windows.extend(entrance_windows);
                 if outbuilding {
                     // Utility buildings have sparse, high-set side windows.
-                    if facade == front {
+                    if facade == front || windowless {
                         windows.clear();
                     }
                     windows.truncate(if config.preset == BuildingPreset::Hangar {
@@ -330,14 +366,7 @@ impl Building {
                 let hz = floor_height * 0.5;
                 let pad = 0.08;
                 let mut cutouts: Vec<FaceCutout> = Vec::new();
-                for w in &windows {
-                    cutouts.push(FaceCutout {
-                        along_min: w.center - w.width * 0.5 - pad,
-                        along_max: w.center + w.width * 0.5 + pad,
-                        z_min: w.z_from_center - config.window_height * 0.5 - pad,
-                        z_max: w.z_from_center + config.window_height * 0.5 + pad,
-                    });
-                }
+                cutouts.extend(windows.iter().map(|w| w.cutout(config.window_height)));
                 if floor_idx == 0 && facade == front {
                     for &offset in &entrance_offsets {
                         // Дверь: от пола этажа до верха двери.
@@ -352,14 +381,12 @@ impl Building {
                 for &offset in &balcony_offsets {
                     // Дверь на балкон: только её саму, чтобы стена вокруг
                     // двери сохранила облако точек.
-                    let bdoor_h =
-                        (floor_height - config.balcony_floor_level - config.roof_thickness - 0.5)
-                            .clamp(1.4, config.door_height);
+                    let (threshold, bdoor_h) = super::elements::balcony_door(config, floor_height);
                     cutouts.push(FaceCutout {
                         along_min: offset - config.door_width * 0.5 - pad,
                         along_max: offset + config.door_width * 0.5 + pad,
-                        z_min: config.balcony_floor_level - floor_height * 0.5 - pad,
-                        z_max: config.balcony_floor_level - floor_height * 0.5 + bdoor_h + pad,
+                        z_min: threshold - floor_height * 0.5 - pad,
+                        z_max: threshold - floor_height * 0.5 + bdoor_h + 0.14 + pad,
                     });
                 }
 
@@ -474,6 +501,14 @@ impl Building {
         }
 
         // Крыша.
+        let mut roof_config;
+        let roof_details = if windowless {
+            roof_config = config.clone();
+            roof_config.gable_window_probability = 0.0;
+            &roof_config
+        } else {
+            config
+        };
         let roof_part = roof_part(
             length,
             width,
@@ -485,7 +520,7 @@ impl Building {
             dormer,
             front,
             &colors,
-            config,
+            roof_details,
         );
         root = root.child(roof_part);
 
@@ -507,11 +542,13 @@ impl Building {
             floors,
             floor_height,
             entrance_count,
+            front,
             roof,
             roof_pitch_deg,
             overhang,
             parapet,
             dormer,
+            over_water: false,
             colors,
             root,
             occupancy,
@@ -521,16 +558,15 @@ impl Building {
 
     /// Высота с учётом крыши (для камеры).
     pub fn total_height(&self) -> f32 {
-        // Гребень может идти вдоль длинной или короткой стороны (поворот
-        // крыши), поэтому берём большую из сторон — для камеры важно не
-        // обрезать конёк.
-        let roof_rise = if self.roof.is_pitched() {
-            (self.roof_pitch_deg.to_radians()).tan()
-                * (self.size.x.max(self.size.y) * 0.5 + self.overhang)
-        } else {
-            self.config.roof_thickness
-        };
-        self.size.z + roof_rise + 1.0
+        self.elements()
+            .flat_map(|element| {
+                element.part.faces.iter().flat_map(move |face| {
+                    face.points()
+                        .iter()
+                        .map(move |&p| element.transform.transform_point3(p).z)
+                })
+            })
+            .fold(self.size.z, f32::max)
     }
 
     /// Диаметр (габарит по основанию) для камеры.
@@ -551,13 +587,24 @@ fn wall_center(facade: Facade, length: f32, width: f32, thickness: f32) -> Vec3 
 }
 
 /// Окно этажа на фасаде.
-struct WindowSpec {
+pub(super) struct WindowSpec {
     /// Смещение центра вдоль стены.
-    center: f32,
+    pub(super) center: f32,
     /// Ширина окна (высота — общая из конфигурации).
-    width: f32,
+    pub(super) width: f32,
     /// Смещение центра по вертикали от центра стены.
-    z_from_center: f32,
+    pub(super) z_from_center: f32,
+}
+
+impl WindowSpec {
+    pub(super) fn cutout(&self, height: f32) -> FaceCutout {
+        FaceCutout {
+            along_min: self.center - self.width * 0.5 - 0.08,
+            along_max: self.center + self.width * 0.5 + 0.08,
+            z_min: self.z_from_center - height * 0.5 - 0.08,
+            z_max: self.z_from_center + height * 0.5 + 0.08,
+        }
+    }
 }
 
 /// Разложить окна вдоль стены (детерминировано от `seed`).
@@ -566,7 +613,7 @@ struct WindowSpec {
 /// ровным рядом по горизонтали в пределах этажа; от этажа к этажу ряд может
 /// сдвигаться по вертикали. Зоны `reserved` (дверь/балкон) пропускаются,
 /// от углов — запас.
-fn window_specs(
+pub(super) fn window_specs(
     seed: Seed,
     length_along: f32,
     config: &BuildingConfig,
@@ -665,13 +712,15 @@ fn window_specs(
             continue;
         }
         remaining -= n_seg;
+        let n_seg = n_seg.min(((b - a) / (MIN_W + GAP)).floor() as usize);
+        if n_seg == 0 {
+            continue;
+        }
         let slot = (b - a) / n_seg as f32;
         for i in 0..n_seg {
-            let jitter = rng.random_range(-0.5..0.5) * slot * 0.3;
-            let center =
-                (a + slot * (i as f32 + 0.5) + jitter).clamp(a + MIN_W * 0.35, b - MIN_W * 0.35);
-            let mut width = rng.random_range(MIN_W..MAX_W);
-            width = width.min((slot - GAP).max(MIN_W));
+            let width = rng.random_range(MIN_W..MAX_W).min(slot - GAP);
+            let jitter = rng.random_range(-0.5..0.5) * (slot - width - GAP).min(slot * 0.3);
+            let center = a + slot * (i as f32 + 0.5) + jitter;
             windows.push(WindowSpec {
                 center,
                 width,
@@ -685,14 +734,16 @@ fn window_specs(
 /// Prefer facades without runoff; hip roofs allow balconies on every facade.
 pub fn balcony_facades(roof: RoofStyle, entrance: Facade) -> Vec<Facade> {
     match roof {
-        RoofStyle::Hip | RoofStyle::HalfHip | RoofStyle::Flat => Facade::ALL.to_vec(),
-        RoofStyle::Gable | RoofStyle::HalfHipGable | RoofStyle::Barrel => Facade::ALL
-            .into_iter()
-            .filter(|f| f.outward().dot(entrance.outward()).abs() > 0.9)
-            .collect(),
+        RoofStyle::Gable | RoofStyle::HalfHipGable | RoofStyle::Barrel | RoofStyle::Gambrel => {
+            Facade::ALL
+                .into_iter()
+                .filter(|f| f.outward().dot(entrance.outward()).abs() > 0.9)
+                .collect()
+        }
         RoofStyle::Shed => Facade::ALL
             .into_iter()
             .filter(|f| f.outward().dot(entrance.outward()) > -0.9)
             .collect(),
+        _ => Facade::ALL.to_vec(),
     }
 }

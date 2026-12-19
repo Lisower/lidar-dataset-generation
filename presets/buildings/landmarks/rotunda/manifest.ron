@@ -1,0 +1,6 @@
+(
+    id: "rotunda",
+    name: "Ротонда",
+    description: "",
+    kind: "rotunda",
+)
