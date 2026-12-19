@@ -21,6 +21,7 @@ macro_rules! terrain_presets {
                     .or_else(|| match lower.as_str() {
                         "slope" | "склон" => Some(Self::HillSlope), "terraces" | "террасы" => Some(Self::TerracedSlope),
                         "река" | "речка" => Some(Self::River), "shore" | "побережье" => Some(Self::Coast),
+                        "town" | "городок" => Some(Self::ApartmentCity),
                         "село" => Some(Self::Village), "избушка" => Some(Self::ForestCabin),
                         "поле" => Some(Self::Field), "лес" => Some(Self::Forest), "пруд" => Some(Self::Pond), "водопад" => Some(Self::Waterfall),
                         "наклонная-речка" => Some(Self::SlopingRiver), _ => None,
@@ -31,6 +32,13 @@ macro_rules! terrain_presets {
 }
 
 terrain_presets! {
+    Desert => ("desert", "Ровная пустыня", Plain, "nature/dry"),
+    Dunes => ("dunes", "Песчаные дюны", Plain, "nature/dry"),
+    SunflowerField => ("sunflower-field", "Подсолнечное поле", Plain, "anthropogenic"),
+    CornField => ("corn-field", "Кукурузное поле", Plain, "anthropogenic"),
+    OakGrove => ("oak-grove", "Дубрава", Plain, "nature/dry"),
+    Oasis => ("oasis", "Оазис", Pond, "nature/water"),
+    Airfield => ("airfield", "Аэродром с ангарами", Plain, "anthropogenic"),
     Field => ("field", "Поле с редкими деревьями", Plain, "nature/dry"),
     OpenField => ("open-field", "Открытое поле", Plain, "nature/dry"),
     Forest => ("forest", "Лиственный лес", Plain, "nature/dry"),
@@ -39,6 +47,7 @@ terrain_presets! {
     ConiferForest => ("conifer-forest", "Хвойный лес", Plain, "nature/dry"),
     ConiferSlope => ("conifer-slope", "Хвойный лес на склоне", Slope, "nature/dry"),
     ConiferTerraces => ("conifer-terraces", "Хвойный лес на террасах", MultiLevel, "nature/dry"),
+    MixedForest => ("mixed-forest", "Смешанный лес", Plain, "nature/dry"),
     Woodland => ("woodland", "Редколесье", Plain, "nature/dry"),
     WoodlandSlope => ("woodland-slope", "Редколесье на склоне", Slope, "nature/dry"),
     WoodlandTerraces => ("woodland-terraces", "Редколесье на террасах", MultiLevel, "nature/dry"),
@@ -54,8 +63,9 @@ terrain_presets! {
     SlopingRiver => ("sloping-river", "Наклонная река", SlopingRiver, "nature/water"),
     Waterfall => ("waterfall", "Водопад с деревьями", Waterfalls, "nature/water"),
     WaterfallOpen => ("waterfall-open", "Водопад без деревьев", Waterfalls, "nature/water"),
+    GarageCooperative => ("garage-cooperative", "Гаражный кооператив", Plain, "anthropogenic"),
+    Farm => ("farm", "Ферма с амбарами", Plain, "anthropogenic"),
     Village => ("village", "Деревня", Plain, "anthropogenic"),
-    Town => ("town", "Городок", Plain, "anthropogenic"),
     SkyscraperCity => ("skyscraper-city", "Город с небоскрёбами", Plain, "anthropogenic"),
     ApartmentCity => ("apartment-city", "Город с многоэтажками", Plain, "anthropogenic"),
     ResidentialCity => ("residential-city", "Город с частными домами", Plain, "anthropogenic"),
@@ -69,6 +79,7 @@ pub enum Settlement {
     Village,
     Grid,
     Cabin,
+    Airfield,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -187,6 +198,10 @@ const fn default_true() -> bool {
 }
 
 impl TerrainPreset {
+    /// Совместимость с прежним названием пресета многоэтажек.
+    #[allow(non_upper_case_globals)]
+    pub const Town: Self = Self::ApartmentCity;
+
     pub fn amounts(self) -> (usize, usize, usize, usize) {
         let data = TerrainPresetData::from_preset(self);
         (data.trees, data.bushes, data.grass, data.buildings)
@@ -233,6 +248,39 @@ impl TerrainPresetData {
                 .collect::<Vec<_>>()
         };
         match preset {
+            Desert | Dunes => {
+                data.sandy_ground = true;
+                data.trees = 0;
+                data.bushes = 0;
+                data.grass = 0;
+                data.grass_settings.density = GrassDensity::None;
+            }
+            SunflowerField | CornField => {
+                data.trees = 0;
+                data.bushes = 0;
+                data.grass_id = if preset == SunflowerField {
+                    "sunflower"
+                } else {
+                    "corn"
+                }
+                .into();
+                data.grass = 1800;
+                data.grass_settings.density = GrassDensity::Legacy;
+            }
+            OakGrove => {
+                data.trees = 32;
+                data.tree_id = "oak".into();
+                data.placement.tree_clearance = 1.5;
+            }
+            Airfield => {
+                data.trees = 0;
+                data.bushes = 0;
+                data.buildings = 3;
+                data.building_id = "hangar".into();
+                data.placement.settlement = Settlement::Airfield;
+                data.placement.setback = 1.0;
+                data.grass_settings.density = GrassDensity::Sparse;
+            }
             Field => {
                 data.trees = 2;
                 data.tree_count_range = Some((1, 3));
@@ -249,15 +297,39 @@ impl TerrainPresetData {
                 data.grass_settings.density = GrassDensity::Dense;
                 data.grass_sources = ids(&["tall-grass"]);
             }
+            MixedForest => {
+                data.trees = 34;
+                data.bushes = 20;
+                data.placement.tree_clearance = 1.0;
+                data.tree_sources = ids(&["deciduous-tree", "pine", "oak"]);
+                data.grass_settings.density = GrassDensity::Dense;
+            }
             Woodland | WoodlandSlope | WoodlandTerraces => {
                 data.trees = 10;
                 data.placement.tree_clearance = 6.0;
                 data.placement.cluster_probability = 0.35;
-                data.tree_sources = ids(&["deciduous-tree", "pine"]);
+                data.tree_sources = ids(&["deciduous-tree", "pine", "oak"]);
             }
             HillSlope | TerracedSlope => {
                 data.trees = 0;
                 data.bushes = 5;
+            }
+            GarageCooperative => {
+                data.trees = 0;
+                data.bushes = 2;
+                data.buildings = 24;
+                data.building_id = "garage".into();
+                data.placement.settlement = Settlement::Grid;
+                data.placement.setback = 0.5;
+                data.grass_settings.density = GrassDensity::Sparse;
+            }
+            Farm => {
+                data.trees = 4;
+                data.bushes = 6;
+                data.buildings = 4;
+                data.building_id = "barn".into();
+                data.placement.settlement = Settlement::Village;
+                data.placement.setback = 3.0;
             }
             SkyscraperCity => {
                 data.trees = 2;
@@ -269,11 +341,19 @@ impl TerrainPresetData {
                 data.placement.setback = 4.0;
                 data.grass_settings.density = GrassDensity::Sparse;
             }
-            Town | ApartmentCity => {
+            ApartmentCity => {
                 data.trees = 8;
                 data.bushes = 12;
                 data.buildings = 4;
                 data.building_id = "apartment-block".into();
+                data.building_sources = vec![
+                    PresetSource::preset("apartment-block"),
+                    PresetSource::preset("multi-entrance"),
+                    PresetSource {
+                        weight: 0.5,
+                        ..PresetSource::preset("garage")
+                    },
+                ];
                 data.placement.settlement = Settlement::Grid;
                 data.grass_settings.density = GrassDensity::Sparse;
             }
@@ -282,7 +362,7 @@ impl TerrainPresetData {
                 data.buildings = if preset == Village { 9 } else { 14 };
                 data.building_id = "rectangular".into();
                 data.building_sources =
-                    ids(&["rectangular", "l-shaped", "annex", "cabin"]);
+                    ids(&["rectangular", "l-shaped", "annex", "cabin", "garage"]);
                 data.placement.settlement = if preset == Village {
                     Settlement::Village
                 } else {
@@ -309,6 +389,7 @@ impl TerrainPresetData {
             ConiferForest
                 | ConiferSlope
                 | ConiferTerraces
+                | MixedForest
                 | Woodland
                 | WoodlandSlope
                 | WoodlandTerraces
@@ -331,6 +412,20 @@ impl TerrainPresetData {
             if matches!(preset, RiverOpen | PondOpen | CoastOpen | WaterfallOpen) {
                 data.trees = 0;
             }
+        }
+        if preset == Oasis {
+            data.sandy_ground = true;
+            data.trees = 18;
+            data.bushes = 5;
+            data.tree_sources = ids(&["palm", "palm-coconuts"]);
+            data.bush_sources = ids(&["bush"]);
+            for source in data.tree_sources.iter_mut().chain(&mut data.bush_sources) {
+                source.min_water_distance = 2.0;
+                source.max_water_distance = Some(13.0);
+            }
+            data.grass_sources = ids(&["tall-grass"]);
+            data.grass_sources[0].max_water_distance = Some(9.0);
+            data.grass_settings.density = GrassDensity::Sparse;
         }
         if preset == Beach {
             data.trees = 16;

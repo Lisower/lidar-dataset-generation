@@ -14,7 +14,7 @@ use plants_generator::generation::{
     instances::{GrassField, GrassInstance},
 };
 use plants_generator::{PlacedPlant, Plant, PlantConfig, PlantPreset};
-use rand::RngExt;
+use rand::{RngExt, seq::SliceRandom};
 use std::{
     f32::consts::{FRAC_PI_2, TAU},
     path::Path,
@@ -28,7 +28,7 @@ pub struct PlacedBuilding {
     pub building: Building,
     pub footprint: Occupancy,
 }
-/// Logical corridors only: no road meshes or generated road geometry.
+/// A corridor reserved for transport infrastructure.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RoadCorridor {
     pub start: Vec2,
@@ -156,6 +156,10 @@ fn buildings(items: Vec<Candidate>) -> Result<Vec<(Candidate, BuildingConfig)>, 
                         "annex" => BuildingPreset::WithAnnex,
                         "l-shaped" => BuildingPreset::LShaped,
                         "apartment-block" => BuildingPreset::ApartmentBlock,
+                        "multi-entrance" => BuildingPreset::MultiEntranceApartment,
+                        "garage" => BuildingPreset::Garage,
+                        "hangar" => BuildingPreset::Hangar,
+                        "barn" => BuildingPreset::Barn,
                         "skyscraper" => BuildingPreset::Skyscraper,
                         id => return Err(format!("Неизвестный пресет здания '{id}'")),
                     };
@@ -247,7 +251,30 @@ pub fn try_generate_from_data(
     };
     config.seed = landscape_seed;
     config.size_m = 100.0;
-    if data.buildings > 0 {
+    let preset = TerrainPreset::from_name(&data.name).unwrap_or(TerrainPreset::Custom);
+    if matches!(preset, TerrainPreset::Desert | TerrainPreset::Dunes) {
+        config.noise.amplitude = 0.15;
+    }
+    if preset == TerrainPreset::Dunes {
+        use landscapes_generator::generation::{Profile, StepFeature, TerrainFeature, winding_path};
+
+        let mut rng = landscape_seed.with_label("dunes").rng();
+        let axis = Vec2::from_angle(rng.random_range(0.0..TAU)) * 90.0;
+        // Длинный наветренный склон и короткий подветренный спуск.
+        let mut nodes = Vec::new();
+        for i in -4..=4 {
+            let foot = i as f32 * 22.0;
+            nodes.push((foot, 0.0));
+            nodes.push((foot + 15.0, rng.random_range(2.0..4.0)));
+        }
+        config.features.push(TerrainFeature::Step(StepFeature {
+            curve: winding_path(-axis, axis, 6.0, 3, 32, landscape_seed),
+            profile: Profile::new(nodes, true),
+        }));
+    }
+    if preset == TerrainPreset::Airfield && data.regenerate_landscape {
+        config.noise.amplitude = 0.0;
+    } else if data.buildings > 0 {
         config.noise.amplitude = config.noise.amplitude.min(0.20);
     }
     let landscape_name = chosen
@@ -296,6 +323,15 @@ pub fn try_generate_from_data(
         for _ in 0..250 {
             let (xy, rotation) = house_candidate(data, &roads, radius, &mut house_rng);
             if let Some(object) = map.try_place(xy, rules) {
+                // Ворота хозпостройки могут быть на любом коротком торце.
+                let rotation = if building.config.preset.is_outbuilding() && !roads.is_empty() {
+                    let wall = building.root.children[0].children.iter()
+                        .find(|wall| wall.children.iter().any(|part| part.name == "ворота"))
+                        .expect("у хозпостройки есть ворота");
+                    rotation - FRAC_PI_2 - wall.transform.translation.truncate().to_angle()
+                } else {
+                    rotation
+                };
                 placed_buildings.push(PlacedBuilding {
                     position: object.position,
                     rotation,
@@ -403,7 +439,21 @@ pub fn try_generate_from_data(
     };
     let mut rng = seed.with_label("grass-positions").rng();
     let anchors = anchors(seed.with_label("grass-anchors"));
-    for _ in 0..grass_count {
+    let mut crop_slots = if matches!(
+        preset,
+        TerrainPreset::SunflowerField | TerrainPreset::CornField
+    ) {
+        let mut slots: Vec<_> = (-21..=21)
+            .flat_map(|row| {
+                (-22..=22).map(move |column| Vec2::new(column as f32 * 2.0, row as f32 * 2.1))
+            })
+            .collect();
+        slots.shuffle(&mut rng);
+        Some(slots.into_iter())
+    } else {
+        None
+    };
+    'grass: for _ in 0..grass_count {
         let choice_index = sources::choose(&grasses, |c| c.candidate.source.weight, &mut rng);
         let choice = &grasses[choice_index];
         let variant = choice_index * data.grass_settings.variants_per_preset
@@ -424,7 +474,14 @@ pub fn try_generate_from_data(
             max_slope_deg: data.placement.plant_slope_deg.min(40.0),
         };
         for _ in 0..30 {
-            let xy = vegetation_candidate(&anchors, data, &mut rng);
+            let xy = if let Some(slots) = &mut crop_slots {
+                let Some(slot) = slots.next() else {
+                    break 'grass;
+                };
+                slot + Vec2::new(rng.random_range(-0.15..0.15), rng.random_range(-0.10..0.10))
+            } else {
+                vegetation_candidate(&anchors, data, &mut rng)
+            };
             let distance = map.distance_to_water(xy);
             if distance < data.grass_settings.min_water_distance
                 || !choice.candidate.source.accepts_water_distance(distance)
@@ -450,7 +507,7 @@ pub fn try_generate_from_data(
     let footprints = map.occupied().to_vec();
     drop(map);
     Ok(TerrainScene {
-        preset: TerrainPreset::from_name(&data.name).unwrap_or(TerrainPreset::Custom),
+        preset,
         seed,
         landscape,
         landscape_name,
@@ -503,6 +560,23 @@ fn street_layout(data: &TerrainPresetData, seed: Seed) -> Vec<RoadCorridor> {
                 width,
             },
         ],
+        Settlement::Airfield => vec![
+            RoadCorridor {
+                start: Vec2::new(-48.0, -22.0),
+                end: Vec2::new(48.0, -22.0),
+                width: 20.0,
+            },
+            RoadCorridor {
+                start: Vec2::new(-41.0, -12.0),
+                end: Vec2::new(-41.0, 5.0),
+                width,
+            },
+            RoadCorridor {
+                start: Vec2::new(-44.0, 5.0),
+                end: Vec2::new(44.0, 5.0),
+                width,
+            },
+        ],
         Settlement::Village => {
             let offset = rng.random_range(-5.0..5.0);
             vec![
@@ -538,6 +612,16 @@ fn house_candidate(
             rng.random_range(0.0..TAU),
         );
     }
+    if data.placement.settlement == Settlement::Airfield {
+        let apron = &roads[2];
+        return (
+            Vec2::new(
+                rng.random_range(-42.0..42.0),
+                apron.start.y + apron.width * 0.5 + radius + data.placement.setback + 0.4,
+            ),
+            0.0,
+        );
+    }
     let road = &roads[rng.random_range(0..roads.len())];
     let along = (road.end - road.start).normalize();
     let side = if rng.random::<bool>() { 1.0 } else { -1.0 };
@@ -549,7 +633,7 @@ fn house_candidate(
     };
     let xy = road.start.lerp(road.end, rng.random_range(0.08..0.92))
         + normal * (road.width * 0.5 + radius + data.placement.setback + jitter);
-    // All existing building generators place their entrance on the local south facade (-Y).
+    // Базовый поворот рассчитан для входа на южном фасаде (-Y).
     // Face the nearest road: a house placed along one road can be closer to
     // another one, especially near intersections.
     let nearest = roads

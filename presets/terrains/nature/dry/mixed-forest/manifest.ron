@@ -1,0 +1,6 @@
+(
+    id: "mixed-forest",
+    name: "Смешанный лес",
+    description: "Дубы, сосны и лиственные деревья на равнине",
+    kind: "mixed-forest",
+)
