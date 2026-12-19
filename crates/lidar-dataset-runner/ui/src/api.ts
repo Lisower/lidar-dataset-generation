@@ -10,6 +10,7 @@ export interface PresetDto {
 }
 
 export interface Catalog {
+  terrains?: PresetDto[];
   landscapes: PresetDto[];
   buildings: PresetDto[];
   plants: PresetDto[];
@@ -35,7 +36,17 @@ export interface ElementSpec {
   count: number;
 }
 
+export interface TerrainScan {
+  weights: Record<string, number>;
+  shotsPerTerrain: number;
+  stations: number;
+  height: number;
+  sampleStep: number;
+  noiseProbability: number;
+}
+
 export interface Recipe {
+  scan?: TerrainScan;
   scenes: number;
   seed: number;
   landscape: string;
@@ -59,6 +70,7 @@ export interface BBox {
 }
 
 export interface SceneStats {
+  scan?: { group: number; terrain: string; stations: number[][] };
   index: number;
   seed: number;
   file: string;

@@ -9,6 +9,7 @@ import type {
   ElementKind,
   ElementSpec,
   Recipe,
+  TerrainScan,
   ValidationIssue,
 } from "../api";
 import { ELEMENT_HINT, ELEMENT_TITLE, FIELD_HINT, PLACEMENT_NOTE } from "../lib/labels";
@@ -44,6 +45,35 @@ function issueFor(field: string): string | undefined {
 
 function patch(recipe: Recipe) {
   emit("update:recipe", recipe);
+}
+
+const scanFields = [
+  ["shotsPerTerrain", "Снимков на территорию", 1, 1000, 1],
+  ["stations", "Станций в снимке", 1, 16, 1],
+  ["height", "Высота над землёй, м", 0.5, 100, 0.5],
+  ["sampleStep", "Шаг на 10 м, м", 0.01, 5, 0.01],
+  ["noiseProbability", "Вероятность шума", 0, 1, 0.01],
+] as const;
+
+function setMode(event: Event) {
+  const first = props.catalog.terrains?.[0];
+  const scan = (event.target as HTMLInputElement).checked && first
+    ? { weights: { [first.id]: 1 }, shotsPerTerrain: 1, stations: 1,
+        height: 25, sampleStep: 0.25, noiseProbability: 0.02 }
+    : undefined;
+  patch({ ...props.recipe, scan });
+}
+
+function updateScan(change: Partial<TerrainScan>) {
+  if (props.recipe.scan) patch({ ...props.recipe, scan: { ...props.recipe.scan, ...change } });
+}
+
+function setWeight(id: string, event: Event) {
+  const weights = { ...props.recipe.scan?.weights };
+  const value = Number((event.target as HTMLInputElement).value);
+  if (value === 0) delete weights[id];
+  else weights[id] = value;
+  updateScan({ weights });
 }
 
 function setScenes(event: Event) {
@@ -162,10 +192,14 @@ function focusField(field: string) {
 
     <fieldset class="card group">
       <legend>Сцена</legend>
+      <label v-if="catalog.terrains?.length || recipe.scan">
+        <input id="scan" type="checkbox" :checked="!!recipe.scan" :disabled="running" @change="setMode" />
+        Сканировать территории LiDAR
+      </label>
 
       <div class="row-3">
         <div class="field">
-          <label for="field-scenes">Сцен</label>
+          <label for="field-scenes">{{ recipe.scan ? "Всего снимков" : "Сцен" }}</label>
           <input
             id="field-scenes"
             aria-describedby="hint-scenes"
@@ -193,7 +227,7 @@ function focusField(field: string) {
           <FieldHint id="hint-seed" :text="FIELD_HINT.seed" :error="issueFor('seed')" />
         </div>
 
-        <div class="field">
+        <div v-if="!recipe.scan" class="field">
           <label for="field-slope">Максимальный уклон, °</label>
           <input
             id="field-slope"
@@ -214,7 +248,7 @@ function focusField(field: string) {
         </div>
       </div>
 
-      <div class="field">
+      <div v-if="!recipe.scan" class="field">
         <label for="field-landscape">Рельеф</label>
         <PresetSelect
           id="field-landscape"
@@ -229,7 +263,27 @@ function focusField(field: string) {
       </div>
     </fieldset>
 
-    <fieldset class="card group">
+    <fieldset v-if="recipe.scan" class="card group" :disabled="running">
+      <legend>Сферическое сканирование</legend>
+      <p class="note muted">Несколько станций объединяются в одно облако. Последняя территория может получить меньше снимков.</p>
+      <label v-for="[key, label, min, max, step] in scanFields" :key="key" class="element-controls">
+        <span>{{ label }}</span>
+        <input type="number" class="count" :min="min" :max="max" :step="step"
+          :value="recipe.scan[key]" @input="updateScan({ [key]: Number(($event.target as HTMLInputElement).value) })" />
+      </label>
+      <details open>
+        <summary>Веса территорий</summary>
+        <p class="note muted">0 исключает пресет. Вес 2 даёт вдвое больше шансов, чем 1.</p>
+        <label v-for="preset in catalog.terrains" :key="preset.id" class="element-controls">
+          <span>{{ preset.name }}</span>
+          <input type="number" class="count" min="0" step="any"
+            :value="recipe.scan.weights[preset.id] ?? 0" @input="setWeight(preset.id, $event)" />
+        </label>
+      </details>
+      <FieldHint id="hint-scan" text="" :error="issueFor('scan')" />
+    </fieldset>
+
+    <fieldset v-else class="card group">
       <legend>Что поставить на сцену</legend>
 
       <div v-for="kind in kinds" :key="kind" class="element">

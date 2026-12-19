@@ -34,6 +34,7 @@ export function objectSummaryText(objects: Record<string, ObjectCounts>): string
   return summariseObjects(objects)
     .map((row, index) => {
       const title = index === 0 ? row.title : row.title.toLowerCase();
+      if (!row.requested) return `${title} ${row.placed}`;
       return `${title} ${row.placed} из ${row.requested}`;
     })
     .join(", ");
