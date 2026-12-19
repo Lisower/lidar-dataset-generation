@@ -574,7 +574,7 @@ fn spherical_scan_covers_all_axes_and_uses_nearest_return_across_seam() {
 #[test]
 fn spherical_scan_filters_occluded_points_and_reproduces_noise() {
     let scene = ScanScene::new(
-        cloud(&[Vec3::NEG_Z * 3.0, Vec3::NEG_Z * 2.0, Vec3::Z]),
+        cloud(&[Vec3::new(0.5, 0.0, -3.0), Vec3::NEG_Z * 2.0, Vec3::Z]),
         wall(-2.0),
     );
     let cfg = ScannerConfig {
