@@ -1,7 +1,7 @@
 //! Приложение-генератор зданий: окно Bevy с визуализацией и управлением.
 //!
 //! Собран из общих плагинов:
-//! - [`GenerationControlsPlugin`] — горячие клавиши (`V`, `R`, `Shift + R`);
+//! - [`GenerationControlsPlugin`] — горячие клавиши (`V`, `Ctrl+D`, `R`, `Shift + R`);
 //! - [`CameraPlugin`](bevy_utils::cameras::CameraPlugin) — орбитальная и
 //!   свободная камеры (`Tab`);
 //! - [`BuildingPlugin`](buildings_generator::BuildingPlugin) — сцена и объекты;

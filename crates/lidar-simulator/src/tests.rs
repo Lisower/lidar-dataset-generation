@@ -148,6 +148,45 @@ fn trajectory_accumulates_union_without_duplicate_source_points() {
 }
 
 #[test]
+fn explicit_pose_trajectory_uses_config_and_is_reproducible() {
+    let scene = ScanScene::new(cloud(&[Vec3::Z, Vec3::NEG_Z]), wall(0.0));
+    let poses = [
+        ScannerPose::looking_at(Vec3::new(0.0, 0.0, 5.0), Vec3::ZERO),
+        ScannerPose::looking_at(Vec3::new(0.0, 0.0, -5.0), Vec3::ZERO),
+    ];
+    let cfg = ScannerConfig {
+        noise_probability: 1.0,
+        noise_extent: 0.05,
+        ..config()
+    };
+    let a = scene.scan_trajectory(&poses, &cfg, Seed(42)).unwrap();
+    let b = scene.scan_trajectory(&poses, &cfg, Seed(42)).unwrap();
+    assert_eq!(a.cloud, b.cloud);
+    assert_eq!(a.frames, 2);
+    assert_eq!(a.seen, vec![true, true]);
+    assert_eq!(a.cloud.len(), 4);
+    assert_eq!(
+        a.cloud
+            .points
+            .iter()
+            .filter(|point| point.class == PointClass::LowNoise)
+            .count(),
+        2
+    );
+    assert!(
+        a.cloud
+            .points
+            .iter()
+            .all(|point| point.position.is_finite())
+    );
+    let bad = ScannerConfig {
+        sample_step: 0.0,
+        ..cfg
+    };
+    assert!(scene.scan_trajectory(&poses, &bad, Seed(42)).is_err());
+}
+
+#[test]
 fn bvh_keeps_nearest_blockers_and_allows_rays_outside_bounds() {
     let mut triangles = vec![];
     for i in 0..20 {

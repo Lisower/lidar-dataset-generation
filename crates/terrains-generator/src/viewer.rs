@@ -10,7 +10,7 @@ use bevy_utils::visuals::lighting::sun_shadows;
 use buildings_generator::visual::{
     PointCloudEntity as BuildingCloud, VisualMesh as BuildingMesh, spawn_building,
 };
-use generation_core::general::RegenerationRequest;
+use generation_core::general::{DebugMode, RegenerationRequest};
 use generation_core::presets::{PresetStore, load_preset_config};
 use generation_core::seeds::GlobalSeed;
 use generation_core::{Seed, ViewMode};
@@ -23,13 +23,13 @@ use plants_generator::visual::{
     spawn_plant_scene,
 };
 use plants_generator::{GenerationMode, PlacedPlant, PlantPreset, PlantScene};
+use terrains_generator::debug::draw_terrain_debug;
 use terrains_generator::{
     TerrainPreset, TerrainPresetData, TerrainScene, generate, try_generate_from_data,
 };
 
 /// Подсказка об управлении.
-const HELP: &str =
-    "[Ctrl+S] пресеты  ·  [V] вид  ·  [R] новый вид  ·  [Shift+R] тот же вид  ·  [Tab] камера";
+const HELP: &str = "[Ctrl+S] пресеты  ·  [Ctrl+D] дебаг  ·  [V] вид  ·  [R] новый вид  ·  [Shift+R] тот же вид  ·  [Tab] камера";
 
 #[derive(Resource)]
 struct SelectedPreset(TerrainPreset, Option<String>);
@@ -58,9 +58,13 @@ pub struct TerrainViewerPlugin {
 impl Plugin for TerrainViewerPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(SelectedPreset(self.initial_preset, self.initial_id.clone()))
+            .init_resource::<DebugMode>()
             .init_resource::<TerrainViewerState>()
             .add_systems(Startup, setup)
-            .add_systems(Update, (regenerate, update_info, apply_view_mode).chain());
+            .add_systems(
+                Update,
+                (regenerate, update_info, apply_view_mode, draw_debug_overlay).chain(),
+            );
     }
 }
 
@@ -247,8 +251,9 @@ fn update_info(
     mut text: Query<&mut Text, With<TerrainInfoText>>,
     state: Res<TerrainViewerState>,
     view_mode: Res<ViewMode>,
+    debug_mode: Res<DebugMode>,
 ) {
-    if !state.is_changed() && !view_mode.is_changed() {
+    if !state.is_changed() && !view_mode.is_changed() && !debug_mode.is_changed() {
         return;
     }
     let Ok(mut text) = text.single_mut() else {
@@ -315,6 +320,14 @@ fn update_info(
     lines.push(String::new());
     lines.push(HELP.to_string());
     lines.push(format!("Режим вида: {}", view_mode.label()));
+    lines.push(format!(
+        "Отладка: {}",
+        if debug_mode.is_enabled() {
+            "вкл"
+        } else {
+            "выкл"
+        }
+    ));
 
     text.0 = lines.join("\n");
 }
@@ -474,7 +487,7 @@ fn build_scene(
     }
 
     info!(
-        "Территория: {} | seed: {} | 100 x 100m | trees={} bushes={} grass={} buildings={} | Ctrl+S presets, R new, Shift+R same, V mode, Tab camera",
+        "Территория: {} | seed: {} | 100 x 100m | trees={} bushes={} grass={} buildings={} | Ctrl+S presets, Ctrl+D debug, R new, Shift+R same, V mode, Tab camera",
         preset_name,
         seed,
         scene.trees.len(),
@@ -560,5 +573,19 @@ fn apply_view_mode(
             ViewMode::PointCloud if is_cloud => Visibility::Visible,
             _ => Visibility::Hidden,
         };
+    }
+}
+
+/// Отладочный слой территории: точки, стрелки сторон/ориентаций и траектории.
+fn draw_debug_overlay(
+    debug_mode: Res<DebugMode>,
+    state: Res<TerrainViewerState>,
+    mut gizmos: Gizmos,
+) {
+    if !debug_mode.is_enabled() {
+        return;
+    }
+    if let Some(scene) = &state.scene {
+        draw_terrain_debug(&mut gizmos, scene);
     }
 }

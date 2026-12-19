@@ -667,3 +667,158 @@ fn mixed_forest_contains_oak_pine_and_other_deciduous_trees_with_or_without_cata
         }
     }
 }
+
+#[test]
+fn terrain_landmarks_expose_poses_entrances_and_road_trajectories() {
+    use terrains_generator::{SceneObjectKind, TerrainPointKind};
+
+    let scene = scene(TerrainPreset::Village, 42);
+    assert!(!scene.buildings.is_empty(), "village must have buildings");
+    assert!(!scene.roads.is_empty(), "village must have streets");
+
+    let poses = scene.object_poses();
+    assert_eq!(poses.len(), scene.object_count());
+    for kind in [
+        SceneObjectKind::Tree,
+        SceneObjectKind::Bush,
+        SceneObjectKind::Grass,
+        SceneObjectKind::Building,
+    ] {
+        let expected = match kind {
+            SceneObjectKind::Tree => scene.trees.len(),
+            SceneObjectKind::Bush => scene.bushes.len(),
+            SceneObjectKind::Grass => scene.grass.len(),
+            SceneObjectKind::Building => scene.buildings.len(),
+        };
+        assert_eq!(
+            poses.iter().filter(|pose| pose.kind == kind).count(),
+            expected,
+            "{kind:?}"
+        );
+    }
+    for pose in &poses {
+        assert!(pose.position.is_finite(), "{pose:?}");
+        assert!(pose.rotation.is_finite(), "{pose:?}");
+        assert!(pose.forward().is_finite() && pose.side().is_finite());
+        assert!((pose.forward().length() - 1.0).abs() < 1e-4);
+        assert!((pose.side().length() - 1.0).abs() < 1e-4);
+        assert_eq!(pose.up(), Vec3::Z);
+    }
+    for pose in poses
+        .iter()
+        .filter(|pose| pose.kind == SceneObjectKind::Tree)
+    {
+        let placed = &scene.trees[pose.index];
+        assert_eq!(pose.position.truncate(), placed.position);
+        let ground = scene
+            .landscape
+            .heightfield
+            .height_at(placed.position.x, placed.position.y);
+        assert!((pose.position.z - ground).abs() < 1e-4);
+    }
+
+    let points = scene.points_of_interest();
+    let entrances: Vec<_> = points
+        .iter()
+        .filter(|point| point.kind == TerrainPointKind::BuildingEntrance)
+        .collect();
+    assert_eq!(entrances.len(), scene.buildings.len());
+    for (index, building) in scene.buildings.iter().enumerate() {
+        let entrance = entrances
+            .iter()
+            .find(|point| point.index == Some(index))
+            .unwrap();
+        assert_eq!(entrance.position, building.entrance_position());
+        assert!(entrance.position.is_finite());
+        let local = building.building.front_position();
+        let expected =
+            building.position + bevy::math::Quat::from_rotation_z(building.rotation) * local;
+        assert!(entrance.position.distance(expected) < 1e-4);
+        assert!(building.front_facade().outward().is_finite());
+        assert_eq!(
+            building.window_positions().len(),
+            building.building.windows().count()
+        );
+        assert_eq!(
+            building.element_positions().len(),
+            building.building.elements().count()
+        );
+        assert!(building.window_positions().iter().all(|p| p.is_finite()));
+        assert!(
+            building
+                .element_positions()
+                .iter()
+                .all(|(_, p)| p.is_finite())
+        );
+    }
+    assert!(
+        points
+            .iter()
+            .any(|point| matches!(point.kind, TerrainPointKind::Landscape(_)))
+    );
+    assert_eq!(
+        points
+            .iter()
+            .filter(|point| matches!(point.kind, TerrainPointKind::Landscape(_)))
+            .count(),
+        scene.landscape.points_of_interest().len()
+    );
+
+    let landscape_paths = scene.landscape_paths();
+    assert_eq!(landscape_paths.len(), scene.landscape.paths().len());
+
+    let roads = scene.road_paths();
+    assert_eq!(roads.len(), scene.roads.len());
+    for (index, path) in roads.iter().enumerate() {
+        let corridor = scene.roads[index];
+        assert_eq!(path.road_index, index);
+        assert_eq!(path.width, corridor.width);
+        assert!(path.points.len() >= 2);
+        assert!(path.length() > 0.0);
+        assert!(path.points.iter().all(|point| point.is_finite()));
+        assert!(path.point_at(0.0).truncate().distance(corridor.start) < 1e-3);
+        assert!(path.point_at(1.0).truncate().distance(corridor.end) < 1e-3);
+        for point in &path.points {
+            let surface = scene.landscape.surface_at(point.truncate());
+            assert!((point.z - surface.z).abs() < 1e-4);
+        }
+        assert!(path.point_at(0.5).is_finite());
+        assert!(path.tangent_at(0.5).is_finite());
+        assert_eq!(path.sampled(7).len(), 7);
+    }
+}
+
+#[test]
+fn landscape_paths_and_points_cover_river_and_pond_scenes() {
+    use landscapes_generator::{LandscapePathKind, LandscapePointKind};
+    use terrains_generator::TerrainPointKind;
+
+    let river = scene(TerrainPreset::River, 5);
+    let paths = river.landscape_paths();
+    assert!(
+        paths
+            .iter()
+            .any(|path| path.kind == LandscapePathKind::River)
+    );
+    assert!(
+        paths
+            .iter()
+            .all(|path| path.points.iter().all(|p| p.is_finite()))
+    );
+    assert!(river.points_of_interest().iter().any(|point| matches!(
+        point.kind,
+        TerrainPointKind::Landscape(LandscapePointKind::HighestPoint)
+    )));
+
+    let pond = scene(TerrainPreset::Pond, 7);
+    let pond_points = pond.points_of_interest();
+    assert!(pond_points.iter().any(|point| matches!(
+        point.kind,
+        TerrainPointKind::Landscape(LandscapePointKind::PondCenter)
+    )));
+    assert!(
+        pond.landscape_paths()
+            .iter()
+            .any(|path| path.kind == LandscapePathKind::Shore && path.closed)
+    );
+}

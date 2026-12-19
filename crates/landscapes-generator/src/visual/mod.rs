@@ -16,6 +16,8 @@ use generation_core::point_clouds::visual::spawn_point_cloud;
 
 use crate::generation::{FallsCurtain, Heightfield, Landscape, WaterField};
 
+pub mod debug;
+
 /// Маркер корневой сущности ландшафта (для перегенерации).
 #[derive(Component, Debug, Clone, Copy)]
 pub struct LandscapeRoot;

@@ -3,6 +3,7 @@
 
 use bevy::prelude::*;
 
+use super::debug_mode::{DebugMode, DebugModeToggle};
 use super::regeneration::RegenerationRequest;
 use super::view_modes::{ViewMode, ViewModeToggle};
 use crate::UiModalOpen;
@@ -11,6 +12,7 @@ use crate::seeds::{GlobalSeed, Seed};
 /// Плагин общих горячих клавиш генератора.
 ///
 /// - `V` — сменить режим отображения ([`ViewMode`]);
+/// - `Ctrl+D` — переключить отладочную визуализацию ([`DebugMode`]);
 /// - `R` — запросить полную перегенерацию (новый случайный seed в
 ///   [`GlobalSeed`]);
 /// - `Shift + R` — перегенерировать с тем же глобальным seed.
@@ -36,9 +38,18 @@ impl Plugin for GenerationControlsPlugin {
         app.init_resource::<UiModalOpen>()
             .insert_resource(GlobalSeed(self.initial_seed))
             .insert_resource(ViewMode::default())
+            .insert_resource(DebugMode::default())
             .add_message::<RegenerationRequest>()
             .add_message::<ViewModeToggle>()
-            .add_systems(Update, (handle_regeneration_key, handle_view_mode_key));
+            .add_message::<DebugModeToggle>()
+            .add_systems(
+                Update,
+                (
+                    handle_regeneration_key,
+                    handle_view_mode_key,
+                    handle_debug_mode_key,
+                ),
+            );
     }
 }
 
@@ -78,6 +89,35 @@ fn handle_view_mode_key(
     writer.write(ViewModeToggle);
 }
 
+/// `Ctrl+D` — переключение отладочной визуализации.
+fn handle_debug_mode_key(
+    ui: Res<UiModalOpen>,
+    keys: Res<ButtonInput<KeyCode>>,
+    mut debug_mode: ResMut<DebugMode>,
+    mut writer: MessageWriter<DebugModeToggle>,
+) {
+    if ui.0 || !keys.just_pressed(KeyCode::KeyD) {
+        return;
+    }
+    let ctrl = keys.pressed(KeyCode::ControlLeft)
+        || keys.pressed(KeyCode::ControlRight)
+        || keys.just_pressed(KeyCode::ControlLeft)
+        || keys.just_pressed(KeyCode::ControlRight);
+    if !ctrl {
+        return;
+    }
+    *debug_mode = debug_mode.toggled();
+    writer.write(DebugModeToggle);
+    info!(
+        "Режим отладки: {}",
+        if debug_mode.is_enabled() {
+            "вкл"
+        } else {
+            "выкл"
+        }
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -100,5 +140,57 @@ mod tests {
             .drain()
             .collect();
         assert_eq!(events, vec![RegenerationRequest::same()]);
+    }
+
+    #[test]
+    fn ctrl_d_toggles_debug_mode_and_ignores_plain_d() {
+        let mut app = App::new();
+        app.init_resource::<UiModalOpen>()
+            .insert_resource(ButtonInput::<KeyCode>::default())
+            .insert_resource(DebugMode::default())
+            .add_message::<DebugModeToggle>()
+            .add_systems(Update, handle_debug_mode_key);
+
+        {
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.press(KeyCode::KeyD);
+            keys.release(KeyCode::KeyD);
+        }
+        app.update();
+        assert_eq!(app.world().resource::<DebugMode>().0, false);
+
+        {
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.reset_all();
+            keys.press(KeyCode::ControlLeft);
+            keys.press(KeyCode::KeyD);
+        }
+        app.update();
+        assert_eq!(app.world().resource::<DebugMode>().0, true);
+
+        {
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.reset_all();
+            keys.press(KeyCode::ControlLeft);
+            keys.press(KeyCode::KeyD);
+        }
+        app.update();
+        assert_eq!(app.world().resource::<DebugMode>().0, false);
+    }
+
+    #[test]
+    fn ctrl_d_is_locked_while_modal_is_open() {
+        let mut app = App::new();
+        let mut keys = ButtonInput::<KeyCode>::default();
+        keys.press(KeyCode::ControlLeft);
+        keys.press(KeyCode::KeyD);
+        app.init_resource::<UiModalOpen>()
+            .insert_resource(UiModalOpen::OPEN)
+            .insert_resource(keys)
+            .insert_resource(DebugMode::default())
+            .add_message::<DebugModeToggle>()
+            .add_systems(Update, handle_debug_mode_key);
+        app.update();
+        assert_eq!(app.world().resource::<DebugMode>().0, false);
     }
 }

@@ -22,6 +22,8 @@ use generation_core::point_clouds::visual::spawn_point_cloud;
 
 use crate::generation::{Part, PlacedTuft, PlantScene};
 
+pub mod debug;
+
 /// Shared handles allow Bevy's automatic mesh instancing. One mesh/material per
 /// variant and color (including child parts such as corn tassels/cobs and
 /// sunflower petals/disk/seeds), one combined cloud, and no per-instance geometry

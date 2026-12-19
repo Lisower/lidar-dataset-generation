@@ -4,10 +4,12 @@
 //! поверхности, из которых генераторы делают облака точек, поэтому визуальная
 //! модель и облако не расходятся.
 
+pub mod debug;
 pub mod lighting;
 pub mod materials;
 pub mod meshes;
 
+pub use debug::{DebugArrow, DebugOverlay, DebugPath, DebugPoint, z_up_to_bevy};
 pub use lighting::{SUN_SHADOW_DISTANCE, sun_shadows};
 pub use materials::{material, material_double_sided};
 pub use meshes::{

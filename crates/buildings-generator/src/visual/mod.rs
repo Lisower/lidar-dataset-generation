@@ -14,6 +14,8 @@ use generation_core::point_clouds::visual::spawn_point_cloud;
 
 use crate::generation::{Building, Part};
 
+pub mod debug;
+
 /// Маркер корневой сущности здания (для поиска/перегенерации).
 #[derive(Component, Debug, Clone, Copy)]
 pub struct BuildingRoot;

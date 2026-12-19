@@ -5,6 +5,7 @@
 //!
 //! - `R` / `Shift + R` ([`RegenerationRequest`]) — перегенерация;
 //! - `V` ([`ViewMode`]) — переключение «визуальные модели / облако точек»;
+//! - `Ctrl+D` ([`DebugMode`]) — отладочные маркеры и направления объектов;
 //! - `M` — переключение режима генерации: одиночный / множественный;
 //! - `Ctrl+S` — окно выбора демо-пресетов (устанавливает
 //!   [`PresetSelectorPlugin`](bevy_utils::preset_selector::PresetSelectorPlugin)).
@@ -24,16 +25,17 @@ use bevy_utils::cameras::OrbitCamera;
 use bevy_utils::visuals::lighting::sun_shadows;
 use bevy_utils::visuals::materials::material;
 use bevy_utils::visuals::meshes::box_mesh;
-use generation_core::general::RegenerationRequest;
+use generation_core::general::{DebugMode, RegenerationRequest};
 use generation_core::point_clouds::visual::spawn_point_cloud;
 use generation_core::seeds::GlobalSeed;
 use generation_core::{PointClass, PointCloud, PresetStore, Seed, ViewMode, load_preset_config};
 
 use crate::generation::{GenerationMode, PlantConfig, PlantPreset, PlantScene, resolve};
+use crate::visual::debug::draw_plants_debug;
 use crate::visual::{PointCloudEntity, VisualMesh, spawn_plant_scene};
 
 /// Подсказка об управлении.
-const HELP: &str = "[Ctrl+S] пресеты  ·  [M] режим  ·  [V] вид  ·  [R] новый вид  ·  [Shift+R] тот же вид  ·  [Tab] камера";
+const HELP: &str = "[Ctrl+S] пресеты  ·  [Ctrl+D] дебаг  ·  [M] режим  ·  [V] вид  ·  [R] новый вид  ·  [Shift+R] тот же вид  ·  [Tab] камера";
 
 /// Состояние текущей сцены растений.
 #[derive(Resource, Default)]
@@ -67,6 +69,7 @@ impl Plugin for PlantsPlugin {
         app.add_message::<RegenerationRequest>()
             .init_resource::<GlobalSeed>()
             .init_resource::<ViewMode>()
+            .init_resource::<DebugMode>()
             .init_resource::<GenerationMode>()
             .init_resource::<PlantsState>()
             .insert_resource(self.preset)
@@ -79,6 +82,7 @@ impl Plugin for PlantsPlugin {
                     update_info,
                     apply_view_mode,
                     apply_light_shadows,
+                    draw_debug_overlay,
                 )
                     .chain(),
             );
@@ -300,8 +304,9 @@ fn update_info(
     mut text: Query<&mut Text, With<PlantsInfoText>>,
     state: Res<PlantsState>,
     view_mode: Res<ViewMode>,
+    debug_mode: Res<DebugMode>,
 ) {
-    if !state.is_changed() && !view_mode.is_changed() {
+    if !state.is_changed() && !view_mode.is_changed() && !debug_mode.is_changed() {
         return;
     }
     let Ok(mut text) = text.single_mut() else {
@@ -348,8 +353,26 @@ fn update_info(
     lines.push(String::new());
     lines.push(HELP.to_string());
     lines.push(format!("Режим вида: {}", view_mode.label()));
+    lines.push(format!(
+        "Отладка: {}",
+        if debug_mode.is_enabled() {
+            "вкл"
+        } else {
+            "выкл"
+        }
+    ));
 
     text.0 = lines.join("\n");
+}
+
+/// Отладочный слой: маркеры и стрелки ориентации растений.
+fn draw_debug_overlay(debug_mode: Res<DebugMode>, state: Res<PlantsState>, mut gizmos: Gizmos) {
+    if !debug_mode.is_enabled() {
+        return;
+    }
+    if let Some(scene) = &state.scene {
+        draw_plants_debug(&mut gizmos, scene);
+    }
 }
 
 /// Применить текущий [`ViewMode`] к сущностям.

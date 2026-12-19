@@ -4,7 +4,8 @@
 //! из [`GlobalSeed`] и дальше живёт в цикле:
 //!
 //! - `R` / `Shift + R` ([`RegenerationRequest`]) — перегенерация;
-//! - `V` ([`ViewMode`]) — переключение «визуальные модели / облако точек».
+//! - `V` ([`ViewMode`]) — переключение «визуальные модели / облако точек»;
+//! - `Ctrl+D` ([`DebugMode`]) — отладочные стрелки сторон и маркеры элементов.
 //!
 //! Управление клавишами обеспечивает [`GenerationControlsPlugin`]; этот плагин
 //! лишь реагирует на его сообщения и ресурсы (`GlobalSeed`, `ViewMode`).
@@ -19,17 +20,17 @@ use bevy_utils::cameras::OrbitCamera;
 use bevy_utils::visuals::lighting::sun_shadows;
 use bevy_utils::visuals::materials::material;
 use bevy_utils::visuals::meshes::box_mesh;
-use generation_core::general::RegenerationRequest;
+use generation_core::general::{DebugMode, RegenerationRequest};
 use generation_core::point_clouds::visual::spawn_point_cloud;
 use generation_core::seeds::GlobalSeed;
 use generation_core::{PointClass, PointCloud, PresetStore, Seed, ViewMode, load_preset_config};
 
 use crate::generation::{Building, BuildingConfig};
+use crate::visual::debug::draw_building_debug;
 use crate::visual::{PointCloudEntity, VisualMesh, spawn_building};
 
 /// Подсказка об управлении.
-const HELP: &str =
-    "[Ctrl+S] пресеты  ·  [V] вид  ·  [R] новый вид  ·  [Shift+R] тот же вид  ·  [Tab] камера";
+const HELP: &str = "[Ctrl+S] пресеты  ·  [Ctrl+D] дебаг  ·  [V] вид  ·  [R] новый вид  ·  [Shift+R] тот же вид  ·  [Tab] камера";
 
 /// Состояние текущего здания: данные и корень его дерева сущностей.
 #[derive(Resource, Default)]
@@ -63,6 +64,7 @@ impl Plugin for BuildingPlugin {
         app.add_message::<RegenerationRequest>()
             .init_resource::<GlobalSeed>()
             .init_resource::<ViewMode>()
+            .init_resource::<DebugMode>()
             .init_resource::<BuildingState>()
             .insert_resource(self.config.clone())
             .add_systems(Startup, setup_scene)
@@ -73,6 +75,7 @@ impl Plugin for BuildingPlugin {
                     update_info,
                     apply_view_mode,
                     apply_light_shadows,
+                    draw_debug_overlay,
                 )
                     .chain(),
             );
@@ -302,8 +305,9 @@ fn update_info(
     mut text: Query<&mut Text, With<BuildingInfoText>>,
     state: Res<BuildingState>,
     view_mode: Res<ViewMode>,
+    debug_mode: Res<DebugMode>,
 ) {
-    if !state.is_changed() && !view_mode.is_changed() {
+    if !state.is_changed() && !view_mode.is_changed() && !debug_mode.is_changed() {
         return;
     }
     let Ok(mut text) = text.single_mut() else {
@@ -362,8 +366,26 @@ fn update_info(
     lines.push(String::new());
     lines.push(HELP.to_string());
     lines.push(format!("Режим: {}", view_mode.label()));
+    lines.push(format!(
+        "Отладка: {}",
+        if debug_mode.is_enabled() {
+            "вкл"
+        } else {
+            "выкл"
+        }
+    ));
 
     text.0 = lines.join("\n");
+}
+
+/// Отладочный слой: стрелки сторон здания и маркеры элементов.
+fn draw_debug_overlay(debug_mode: Res<DebugMode>, state: Res<BuildingState>, mut gizmos: Gizmos) {
+    if !debug_mode.is_enabled() {
+        return;
+    }
+    if let Some(building) = &state.building {
+        draw_building_debug(&mut gizmos, building);
+    }
 }
 
 /// Применить текущий [`ViewMode`] к сущностям здания.

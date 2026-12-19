@@ -1,7 +1,7 @@
 //! Приложение-генератор ландшафта: окно Bevy с визуализацией и управлением.
 //!
 //! Собран из общих плагинов:
-//! - [`GenerationControlsPlugin`] — горячие клавиши (`V`, `R`, `Shift + R`);
+//! - [`GenerationControlsPlugin`] — горячие клавиши (`V`, `Ctrl+D`, `R`, `Shift + R`);
 //! - [`CameraPlugin`](bevy_utils::cameras::CameraPlugin) — орбитальная и
 //!   свободная камеры (`Tab`);
 //! - [`LandscapePlugin`](landscapes_generator::LandscapePlugin) — сцена и

@@ -5,6 +5,7 @@
 //!
 //! - `R` / `Shift + R` ([`RegenerationRequest`]) — перегенерация;
 //! - `V` ([`ViewMode`]) — переключение «визуальные модели / облако точек»;
+//! - `Ctrl+D` ([`DebugMode`]) — отладочные точки, стрелки и траектории;
 //! - `Ctrl+S` — окно выбора демо-пресетов (устанавливает
 //!   [`PresetSelectorPlugin`](bevy_utils::preset_selector::PresetSelectorPlugin));
 //! - `Tab` — переключение камеры (обеспечивает `bevy-utils`).
@@ -22,17 +23,17 @@ use bevy::pbr::StandardMaterial;
 use bevy::prelude::*;
 use bevy_utils::cameras::{OrbitCamera, map_overview_radius};
 use bevy_utils::visuals::lighting::sun_shadows;
-use generation_core::general::RegenerationRequest;
+use generation_core::general::{DebugMode, RegenerationRequest};
 use generation_core::seeds::GlobalSeed;
 use generation_core::{PresetStore, Seed, ViewMode, load_preset_config};
 
 use crate::generation::landscape::generate;
 use crate::generation::{Landscape, LandscapeConfig, LandscapePreset, resolve};
+use crate::visual::debug::draw_landscape_debug;
 use crate::visual::{PointCloudEntity, VisualMesh, spawn_landscape};
 
 /// Подсказка об управлении.
-const HELP: &str =
-    "[Ctrl+S] пресеты  ·  [V] вид  ·  [R] новый вид  ·  [Shift+R] тот же вид  ·  [Tab] камера";
+const HELP: &str = "[Ctrl+S] пресеты  ·  [Ctrl+D] дебаг  ·  [V] вид  ·  [R] новый вид  ·  [Shift+R] тот же вид  ·  [Tab] камера";
 
 /// Состояние текущего ландшафта.
 #[derive(Resource, Default)]
@@ -59,6 +60,7 @@ impl Plugin for LandscapePlugin {
         app.add_message::<RegenerationRequest>()
             .init_resource::<GlobalSeed>()
             .init_resource::<ViewMode>()
+            .init_resource::<DebugMode>()
             .init_resource::<LandscapeState>()
             .insert_resource(self.preset)
             .add_systems(Startup, setup_scene)
@@ -69,6 +71,7 @@ impl Plugin for LandscapePlugin {
                     update_info,
                     apply_view_mode,
                     apply_light_shadows,
+                    draw_debug_overlay,
                 )
                     .chain(),
             );
@@ -273,8 +276,9 @@ fn update_info(
     mut text: Query<&mut Text, With<LandscapeInfoText>>,
     state: Res<LandscapeState>,
     view_mode: Res<ViewMode>,
+    debug_mode: Res<DebugMode>,
 ) {
-    if !state.is_changed() && !view_mode.is_changed() {
+    if !state.is_changed() && !view_mode.is_changed() && !debug_mode.is_changed() {
         return;
     }
     let Ok(mut text) = text.single_mut() else {
@@ -330,8 +334,26 @@ fn update_info(
     lines.push(String::new());
     lines.push(HELP.to_string());
     lines.push(format!("Режим вида: {}", view_mode.label()));
+    lines.push(format!(
+        "Отладка: {}",
+        if debug_mode.is_enabled() {
+            "вкл"
+        } else {
+            "выкл"
+        }
+    ));
 
     text.0 = lines.join("\n");
+}
+
+/// Отладочный слой: важные точки и траектории ландшафта.
+fn draw_debug_overlay(debug_mode: Res<DebugMode>, state: Res<LandscapeState>, mut gizmos: Gizmos) {
+    if !debug_mode.is_enabled() {
+        return;
+    }
+    if let Some(landscape) = &state.landscape {
+        draw_landscape_debug(&mut gizmos, landscape);
+    }
 }
 
 /// Применить текущий [`ViewMode`] к сущностям.

@@ -17,6 +17,11 @@
 //!    горизонтальной сетке (шаг тот же на любых наклонах); под водой точек
 //!    грунта нет.
 //!
+//! Для планирования сканирования и режиссуры [`Landscape::points_of_interest`]
+//! возвращает важные точки (вершины, центры прудов, водопады, дно каньонов,
+//! экстремумы рельефа), а [`Landscape::paths`] — траектории вдоль русел,
+//! гребней, берегов и уступов (см. [`landmarks`]).
+//!
 //! Модуль пригоден и для headless-приложений (`MinimalPlugins`), и для
 //! визуализации (см. [`crate::visual`]).
 
@@ -25,6 +30,7 @@ pub mod curve;
 pub mod erosion;
 pub mod features;
 pub mod landscape;
+pub mod landmarks;
 pub mod noise;
 pub mod preset;
 pub mod profile;
@@ -34,6 +40,9 @@ pub use curve::{warped_contour, winding_path, Curve, Nearest};
 pub use features::{BowlFeature, ChannelFeature, StepFeature, TerrainFeature};
 pub use landscape::{
     channel_falls_curtains, falls_clear_offset, FallsCurtain, Heightfield, Landscape, WaterField,
+};
+pub use landmarks::{
+    LandscapePath, LandscapePathKind, LandscapePoint, LandscapePointKind,
 };
 pub use noise::NoiseSampler;
 pub use preset::{LandscapePreset, resolve};

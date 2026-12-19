@@ -231,6 +231,29 @@ impl ScanScene {
             cloud,
         })
     }
+
+    /// Scan an explicit sequence of poses (a trajectory) and accumulate the
+    /// result. Each frame gets a deterministic child seed derived from `seed`
+    /// and its index; repeated source hits are deduplicated by
+    /// [`ScanAccumulator`], while low-noise returns are kept per frame.
+    pub fn scan_trajectory(
+        &self,
+        poses: &[ScannerPose],
+        config: &ScannerConfig,
+        seed: Seed,
+    ) -> Result<ScanAccumulator, &'static str> {
+        config.validate()?;
+        let mut accumulated = ScanAccumulator::new(self.cloud.points.len());
+        for (index, &pose) in poses.iter().enumerate() {
+            let frame = self.scan(
+                pose,
+                config,
+                seed.with_label("trajectory-frame").child(index as u64),
+            )?;
+            accumulated.add(&frame);
+        }
+        Ok(accumulated)
+    }
 }
 
 /// Сначала в cloud идут исходные отсчёты, затем добавленные Low Noise.
