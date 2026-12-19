@@ -111,6 +111,7 @@ mod tests {
 
     fn sample_stats(points: u64) -> SceneStats {
         SceneStats {
+            scan: None,
             index: 0,
             seed: 1,
             file: "scene-0000.xyz".into(),
@@ -234,6 +235,7 @@ mod tests {
             scenes: 1,
             seed: 12648430,
             landscape: "plain".into(),
+            scan: None,
             max_slope_deg: 30.0,
             elements: vec![
                 ElementSpec { kind: ElementKind::Tree, preset_id: "deciduous-tree".into(), count: 35 },
@@ -268,6 +270,7 @@ mod tests {
                 scenes: 1,
                 seed: 3,
                 landscape: "plain".into(),
+                scan: None,
                 max_slope_deg: 20.0,
                 elements: Vec::new(),
             },

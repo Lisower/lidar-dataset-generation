@@ -12,6 +12,7 @@ pub mod preview;
 pub mod recipe;
 pub mod scene;
 pub mod stats;
+mod scan;
 
 #[cfg(test)]
 pub(crate) mod test_support;

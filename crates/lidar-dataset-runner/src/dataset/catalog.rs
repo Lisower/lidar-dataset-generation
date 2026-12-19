@@ -38,6 +38,7 @@ pub struct PresetDto {
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Catalog {
+    pub terrains: Vec<PresetDto>,
     /// Пресеты ландшафтов.
     pub landscapes: Vec<PresetDto>,
     /// Пресеты зданий.
@@ -56,6 +57,7 @@ impl Catalog {
     /// Пресеты категории по её имени (`"landscapes" | "buildings" | "plants"`).
     pub fn category(&self, category: &str) -> &[PresetDto] {
         match category {
+            "terrains" => &self.terrains,
             "landscapes" => &self.landscapes,
             "buildings" => &self.buildings,
             "plants" => &self.plants,
@@ -98,6 +100,7 @@ fn plant_type_name(kind: PlantType) -> String {
 /// диагностику показывает UI, а запуск генерации отсекает валидация рецепта.
 pub fn load_catalog(presets_root: &Path) -> Catalog {
     Catalog {
+        terrains: category_presets(presets_root, "terrains"),
         landscapes: category_presets(presets_root, "landscapes"),
         buildings: category_presets(presets_root, "buildings"),
         plants: category_presets(presets_root, "plants"),

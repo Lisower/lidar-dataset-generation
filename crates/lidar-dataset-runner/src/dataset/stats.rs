@@ -37,10 +37,20 @@ pub struct ObjectCounts {
     pub placed: u32,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ScanInfo {
+    pub group: u32,
+    pub terrain: String,
+    /// Позиции станций в координатах экспортируемого облака.
+    pub stations: Vec<[f32; 3]>,
+}
+
 /// Статистика одной сцены.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SceneStats {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scan: Option<ScanInfo>,
     /// Индекс сцены в запуске.
     pub index: u32,
     /// Сид сцены.
@@ -141,12 +151,17 @@ impl DatasetSplit {
     pub fn from_scenes(scenes: &[SceneStats], seed: u64) -> Self {
         use rand::seq::SliceRandom;
 
-        let mut train: Vec<_> = scenes.iter().map(|scene| scene.file.clone()).collect();
+        let mut groups: BTreeMap<u32, Vec<String>> = BTreeMap::new();
+        for scene in scenes {
+            let group = scene.scan.as_ref().map_or(scene.index, |scan| scan.group);
+            groups.entry(group).or_default().push(scene.file.clone());
+        }
+        let mut train: Vec<_> = groups.into_values().collect();
         train.shuffle(&mut generation_core::Seed::new(seed).with_label("split").rng());
         // Около 20% на проверку. Единственная сцена остаётся в обучении.
         let count = if train.len() < 2 { 0 } else { ((train.len() + 2) / 5).max(1) };
         let validation = train.split_off(train.len() - count);
-        Self { train, validation }
+        Self { train: train.into_iter().flatten().collect(), validation: validation.into_iter().flatten().collect() }
     }
 }
 
@@ -184,11 +199,6 @@ pub fn scene_stats(
     bytes: u64,
     elapsed_ms: u64,
 ) -> SceneStats {
-    let mut by_class: BTreeMap<u8, u64> = BTreeMap::new();
-    for point in &cloud.points {
-        *by_class.entry(point.class.code()).or_insert(0) += 1;
-    }
-
     let mut objects: BTreeMap<String, ObjectCounts> = BTreeMap::new();
     let placed = [
         ("building", scene.buildings.len()),
@@ -207,16 +217,30 @@ pub fn scene_stats(
         );
     }
 
+    let mut stats = cloud_stats(index, scene.seed.value(), cloud, objects);
+    stats.file = file;
+    stats.bytes = bytes;
+    stats.elapsed_ms = elapsed_ms;
+    stats
+}
+
+pub(super) fn cloud_stats(index: u32, seed: u64, cloud: &PointCloud, objects: BTreeMap<String, ObjectCounts>) -> SceneStats {
+    let mut by_class: BTreeMap<u8, u64> = BTreeMap::new();
+    for point in &cloud.points {
+        *by_class.entry(point.class.code()).or_insert(0) += 1;
+    }
+
     SceneStats {
+        scan: None,
         index,
-        seed: scene.seed.value(),
-        file,
-        bytes,
+        seed,
+        file: String::new(),
+        bytes: 0,
         points: cloud.len() as u64,
         by_class,
         objects,
         bbox: bbox_of(cloud),
-        elapsed_ms,
+        elapsed_ms: 0,
         frame: FRAME_Z_UP.to_string(),
     }
 }
@@ -256,6 +280,7 @@ mod tests {
             scenes: 1,
             seed: 5,
             landscape: "plain".into(),
+            scan: None,
             max_slope_deg: 30.0,
             elements: vec![
                 ElementSpec {
@@ -307,6 +332,7 @@ mod tests {
     fn totals_accumulate_class_counts() {
         let mut totals = Totals::default();
         let stats = SceneStats {
+            scan: None,
             index: 0,
             seed: 1,
             file: "a.xyz".into(),

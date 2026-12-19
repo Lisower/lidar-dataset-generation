@@ -82,10 +82,23 @@ pub struct ElementSpec {
     pub count: u32,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerrainScan {
+    pub weights: BTreeMap<String, f32>,
+    pub shots_per_terrain: u32,
+    pub stations: u32,
+    pub height: f32,
+    pub sample_step: f32,
+    pub noise_probability: f32,
+}
+
 /// Рецепт запуска.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Recipe {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scan: Option<TerrainScan>,
     /// Число сцен в батче.
     pub scenes: u32,
     /// Базовый сид запуска.
@@ -148,6 +161,23 @@ pub fn validate(recipe: &Recipe, catalog: &Catalog) -> Vec<ValidationIssue> {
             "scenes",
             format!("число сцен должно быть от 1 до {MAX_SCENES}"),
         ));
+    }
+
+    if let Some(scan) = &recipe.scan {
+        if scan.weights.is_empty() || scan.weights.iter().any(|(id, w)| {
+            !w.is_finite() || *w <= 0.0 || !catalog.terrains.iter().any(|p| &p.id == id)
+        }) {
+            issues.push(ValidationIssue::new("scan", "Выберите доступные территории с положительными весами"));
+        }
+        if !(1..=recipe.scenes).contains(&scan.shots_per_terrain)
+            || !(1..=16).contains(&scan.stations)
+            || !(0.5..=100.0).contains(&scan.height)
+            || !(0.01..=5.0).contains(&scan.sample_step)
+            || !(0.0..=1.0).contains(&scan.noise_probability)
+        {
+            issues.push(ValidationIssue::new("scan", "Проверьте число снимков, станций, высоту, шаг и вероятность шума"));
+        }
+        return issues;
     }
 
     if !recipe.max_slope_deg.is_finite()
@@ -304,6 +334,7 @@ mod tests {
             scenes: 2,
             seed: 42,
             landscape: "plain".into(),
+            scan: None,
             max_slope_deg: 25.0,
             elements: vec![
                 ElementSpec {
@@ -333,6 +364,7 @@ mod tests {
             scenes: 1,
             seed: 1,
             landscape: "plain".into(),
+            scan: None,
             max_slope_deg: 25.0,
             elements: vec![ElementSpec {
                 kind: ElementKind::Tree,
@@ -352,6 +384,7 @@ mod tests {
             scenes: 0,
             seed: 0,
             landscape: "нет-такого".into(),
+            scan: None,
             max_slope_deg: 90.0,
             elements: vec![ElementSpec {
                 kind: ElementKind::Building,
@@ -377,6 +410,7 @@ mod tests {
             scenes: 1,
             seed: 0,
             landscape: "plain".into(),
+            scan: None,
             max_slope_deg: 20.0,
             elements: vec![ElementSpec {
                 kind: ElementKind::Tree,

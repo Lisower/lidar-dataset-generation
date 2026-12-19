@@ -15,7 +15,6 @@ use generation_core::PointCloud;
 use serde::Serialize;
 
 use super::recipe::Recipe;
-use super::scene::Scene;
 use super::stats::{BBox, SceneStats};
 
 /// Сколько точек максимум отдаётся в превью.
@@ -47,19 +46,17 @@ pub struct ScenePreview {
 
 impl ScenePreview {
     /// Превью сжатой сцены, собранное из её облака.
-    pub fn new(index: u32, scene: &Scene, cloud: &PointCloud) -> Self {
+    fn new(stats: SceneStats, cloud: &PointCloud) -> Self {
         let points = decimate(cloud, PREVIEW_MAX_POINTS);
         let mut classes: Vec<u8> = points.chunks_exact(4).map(|p| p[3] as u8).collect();
         classes.sort_unstable();
         classes.dedup();
 
-        let mut stats = super::stats::scene_stats(index, scene, cloud, String::new(), 0, 0);
-        stats.file = String::new();
         let points_shown = (points.len() / 4) as u64;
 
         Self {
-            index,
-            seed: scene.seed.value(),
+            index: stats.index,
+            seed: stats.seed,
             frame: super::stats::FRAME_Z_UP.to_string(),
             bbox: stats.bbox,
             points_shown,
@@ -123,9 +120,8 @@ pub fn preview_scene(
     if !issues.is_empty() {
         return Err(crate::error::RunnerError::Validation(issues));
     }
-    let scene = super::scene::compose(catalog, recipe, index)?;
-    let cloud = super::merge::scene_cloud(&scene);
-    Ok(ScenePreview::new(index, &scene, &cloud))
+    let (cloud, stats) = super::scan::generate(catalog, recipe, index, &mut None)?;
+    Ok(ScenePreview::new(stats, &cloud))
 }
 
 #[cfg(test)]
@@ -196,6 +192,7 @@ mod tests {
             scenes: 1,
             seed: 3,
             landscape: "plain".into(),
+            scan: None,
             max_slope_deg: 25.0,
             elements: vec![super::super::recipe::ElementSpec {
                 kind: super::super::recipe::ElementKind::Building,
@@ -221,6 +218,7 @@ mod tests {
             scenes: 1,
             seed: 3,
             landscape: "no-such-landscape".into(),
+            scan: None,
             max_slope_deg: 25.0,
             elements: Vec::new(),
         };

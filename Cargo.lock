@@ -4773,6 +4773,7 @@ dependencies = [
  "buildings-generator",
  "generation-core",
  "landscapes-generator",
+ "lidar-simulator",
  "plants-generator",
  "rand 0.10.3",
  "ron",

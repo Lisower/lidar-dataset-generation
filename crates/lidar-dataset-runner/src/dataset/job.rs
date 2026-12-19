@@ -15,10 +15,8 @@ use std::time::Instant;
 
 use super::catalog::Catalog;
 use super::export::{write_run_report, write_scene};
-use super::merge::scene_cloud;
 use super::recipe::Recipe;
-use super::scene::compose;
-use super::stats::{ProgressEvent, RunReport, SceneError, Totals, scene_stats};
+use super::stats::{ProgressEvent, RunReport, SceneError, Totals};
 
 /// Параметры запуска батча.
 pub struct BatchOptions {
@@ -46,6 +44,7 @@ pub fn run_batch(
     let mut totals = Totals::default();
     let mut cancelled = false;
 
+    let mut cache = None;
     for index in 0..recipe.scenes {
         if options.cancel.load(Ordering::Relaxed) {
             cancelled = true;
@@ -53,15 +52,13 @@ pub fn run_batch(
         }
 
         let scene_started = Instant::now();
-        let built = compose(catalog, recipe, index).and_then(|scene| {
-            let cloud = scene_cloud(&scene);
-            let stats = scene_stats(index, &scene, &cloud, String::new(), 0, 0);
+        let built = super::scan::generate(catalog, recipe, index, &mut cache).and_then(|(cloud, stats)| {
             let bytes = write_scene(&options.output_dir, &cloud, &stats)?;
-            Ok((scene, stats, bytes))
+            Ok((stats, bytes))
         });
 
         match built {
-            Ok((_scene, stats, bytes)) => {
+            Ok((stats, bytes)) => {
                 let elapsed_ms = scene_started.elapsed().as_millis() as u64;
                 let mut stats = stats;
                 stats.elapsed_ms = elapsed_ms;
@@ -94,7 +91,13 @@ pub fn run_batch(
         }
     }
 
-    if totals.scenes > 0 {
+    if recipe.scan.is_some() {
+        for scene in &scenes {
+            if let Some(scan) = &scene.scan {
+                *totals.presets.entry(format!("terrains/{}", scan.terrain)).or_default() += 1;
+            }
+        }
+    } else if totals.scenes > 0 {
         totals.presets.insert(format!("landscapes/{}", recipe.landscape), totals.scenes);
         for kind in super::recipe::ElementKind::ALL {
             if let Some(spec) = super::scene::element(recipe, kind) {
@@ -144,6 +147,12 @@ fn resolved_presets(catalog: &Catalog, recipe: &Recipe) -> std::collections::BTr
         resolved.insert(id.to_string(), format!("{category}/{name}"));
     };
 
+    if let Some(scan) = &recipe.scan {
+        for id in scan.weights.keys() {
+            insert("terrains", id);
+        }
+        return resolved;
+    }
     insert("landscapes", &recipe.landscape);
     for element in &recipe.elements {
         insert(element.kind.category(), &element.preset_id);
@@ -172,6 +181,7 @@ mod tests {
             scenes,
             seed: 123,
             landscape: "plain".into(),
+            scan: None,
             max_slope_deg: 30.0,
             elements: vec![ElementSpec {
                 kind: ElementKind::Grass,
@@ -282,6 +292,7 @@ mod tests {
             scenes: 2,
             seed: 42,
             landscape: "plain".into(),
+            scan: None,
             max_slope_deg: 25.0,
             elements: vec![
                 ElementSpec {
@@ -342,6 +353,7 @@ mod tests {
             scenes: 1,
             seed: 12648430,
             landscape: "river".into(),
+            scan: None,
             max_slope_deg: 30.0,
             elements: vec![
                 ElementSpec {
