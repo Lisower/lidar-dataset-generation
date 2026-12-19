@@ -1,0 +1,14 @@
+[package]
+name = "lidar-profiling"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+bevy.workspace = true
+generation-core = { path = "../generation-core" }
+landscapes-generator = { path = "../landscapes-generator" }
+buildings-generator = { path = "../buildings-generator" }
+plants-generator = { path = "../plants-generator" }
+terrains-generator = { path = "../terrains-generator" }
+lidar-simulator = { path = "../lidar-simulator" }

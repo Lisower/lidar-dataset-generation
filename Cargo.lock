@@ -4786,6 +4786,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "lidar-profiling"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "buildings-generator",
+ "generation-core",
+ "landscapes-generator",
+ "lidar-simulator",
+ "plants-generator",
+ "terrains-generator",
+]
+
+[[package]]
 name = "lidar-simulator"
 version = "0.1.0"
 dependencies = [

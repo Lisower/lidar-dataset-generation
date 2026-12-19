@@ -32,8 +32,8 @@ macro_rules! terrain_presets {
 }
 
 terrain_presets! {
-    Desert => ("desert", "Ровная пустыня", Plain, "nature/dry"),
-    Dunes => ("dunes", "Песчаные дюны", Plain, "nature/dry"),
+    Desert => ("desert", "Ровная пустыня", Desert, "nature/dry"),
+    Dunes => ("dunes", "Песчаные дюны", Dunes, "nature/dry"),
     SunflowerField => ("sunflower-field", "Подсолнечное поле", Plain, "anthropogenic"),
     CornField => ("corn-field", "Кукурузное поле", Plain, "anthropogenic"),
     OakGrove => ("oak-grove", "Дубрава", Plain, "nature/dry"),

@@ -5,9 +5,9 @@
 //! его части («ветки», «листва», «пучок травы») → меш и дочернее облако точек.
 //!
 //! Деревья и кусты спавнятся по одному мешу/облаку на часть. Трава — весь луг
-//! одним «холстом»: один общий визуальный меш и одно общее облако точек на
-//! все пучки (позиции вплавлены в вершины). Иначе тысячи пучков превратились
-//! бы в тысячи сущностей, мешей и материалов.
+//! одним «холстом»: общий визуальный меш на цвет и одно общее облако точек на
+//! все пучки (позиции вплавлены в вершины). В режиме экземпляров (`GrassField`)
+//! геометрия тоже общая на вариант и цвет, а экземпляры лишь ссылаются на неё.
 
 use bevy::asset::Assets;
 use bevy::mesh::Mesh;
@@ -22,9 +22,10 @@ use generation_core::point_clouds::visual::spawn_point_cloud;
 
 use crate::generation::{Part, PlacedTuft, PlantScene};
 
-/// Shared handles allow Bevy's automatic mesh instancing. Only one mesh/material
-/// per variant, one combined cloud, and no per-instance geometry allocations.
-/// All instances use exact ground elevations (no height bands).
+/// Shared handles allow Bevy's automatic mesh instancing. One mesh/material per
+/// variant and color (including child parts such as corn tassels/cobs and
+/// sunflower petals/disk/seeds), one combined cloud, and no per-instance geometry
+/// allocations. All instances use exact ground elevations (no height bands).
 pub fn spawn_grass_instances(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
@@ -43,32 +44,82 @@ pub fn spawn_grass_instances(
     if field.is_empty() {
         return SpawnedPlants { root, entities };
     }
-    let variants: Vec<_> = field
+    // Each variant may contain several colored parts (corn cobs/tassels, sunflower
+    // petals/disk/seeds). Flatten descendant parts, merge faces by color, and build
+    // one shared mesh/material per color for the whole variant.
+    let variants: Vec<Vec<(Handle<Mesh>, Handle<StandardMaterial>)>> = field
         .variants
         .iter()
         .map(|tuft| {
-            (
-                meshes.add(mesh_from_polygons(&tuft.part.faces)),
-                materials.add(material_double_sided(tuft.part.color)),
-            )
+            let mut parts = Vec::new();
+            collect_part_faces(&tuft.part, Mat4::IDENTITY, &mut parts);
+            let mut by_color: Vec<(Color, Vec<Polygon>)> = Vec::new();
+            for (color, faces) in parts {
+                if faces.is_empty() {
+                    continue;
+                }
+                if let Some((_, merged)) =
+                    by_color.iter_mut().find(|(existing, _)| *existing == color)
+                {
+                    merged.extend(faces);
+                } else {
+                    by_color.push((color, faces));
+                }
+            }
+            by_color
+                .into_iter()
+                .map(|(color, faces)| {
+                    (
+                        meshes.add(mesh_from_polygons(&faces)),
+                        materials.add(material_double_sided(color)),
+                    )
+                })
+                .collect()
         })
         .collect();
     for instance in &field.instances {
-        let (mesh, material) = &variants[instance.variant];
+        let parts = &variants[instance.variant];
+        let transform = Transform::from_translation(instance.position)
+            .with_rotation(Quat::from_rotation_z(instance.rotation))
+            .with_scale(Vec3::splat(instance.scale));
+        if let [(mesh, material)] = parts.as_slice() {
+            let entity = commands
+                .spawn((
+                    PlacedTuftMarker,
+                    VisualMesh,
+                    Mesh3d(mesh.clone()),
+                    MeshMaterial3d(material.clone()),
+                    transform,
+                    Visibility::default(),
+                ))
+                .id();
+            commands.entity(root).add_child(entity);
+            entities.push(entity);
+            continue;
+        }
         let entity = commands
             .spawn((
                 PlacedTuftMarker,
-                VisualMesh,
-                Mesh3d(mesh.clone()),
-                MeshMaterial3d(material.clone()),
-                Transform::from_translation(instance.position)
-                    .with_rotation(Quat::from_rotation_z(instance.rotation))
-                    .with_scale(Vec3::splat(instance.scale)),
+                transform,
                 Visibility::default(),
+                Name::new("пучок травы"),
             ))
             .id();
         commands.entity(root).add_child(entity);
         entities.push(entity);
+        for (mesh, material) in parts {
+            let mesh_entity = commands
+                .spawn((
+                    VisualMesh,
+                    Mesh3d(mesh.clone()),
+                    MeshMaterial3d(material.clone()),
+                    Transform::default(),
+                    Visibility::default(),
+                ))
+                .id();
+            commands.entity(entity).add_child(mesh_entity);
+            entities.push(mesh_entity);
+        }
     }
     let cloud = field.point_cloud();
     if !cloud.is_empty() {
@@ -330,5 +381,49 @@ fn spawn_part(
 
     for child in &part.children {
         spawn_part(commands, meshes, materials, entity, child, entities);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::generation::instances::{GrassField, GrassInstance};
+    use bevy::ecs::world::CommandQueue;
+    use generation_core::Seed;
+
+    #[test]
+    fn grass_instances_render_all_colored_child_parts() {
+        for (preset, colors) in [(crate::PlantPreset::Corn, 5), (crate::PlantPreset::Sunflower, 6)]
+        {
+            let config = crate::resolve(preset, Seed::new(0));
+            let mut field = GrassField::variants(&[config], 1, Seed::new(0));
+            field.instances.push(GrassInstance {
+                variant: 0,
+                position: Vec3::ZERO,
+                rotation: 0.0,
+                scale: 1.0,
+            });
+            let mut world = World::new();
+            let mut queue = CommandQueue::default();
+            let mut meshes = Assets::<Mesh>::default();
+            let mut materials = Assets::<StandardMaterial>::default();
+            spawn_grass_instances(
+                &mut Commands::new(&mut queue, &world),
+                &mut meshes,
+                &mut materials,
+                &field,
+            );
+            queue.apply(&mut world);
+            assert_eq!(materials.len(), colors, "{preset:?}");
+            assert_eq!(meshes.len(), colors + 1, "{preset:?}: meshes + point cloud");
+            assert_eq!(
+                world
+                    .query::<&MeshMaterial3d<StandardMaterial>>()
+                    .iter(&world)
+                    .count(),
+                colors,
+                "{preset:?}"
+            );
+        }
     }
 }

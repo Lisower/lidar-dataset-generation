@@ -1,0 +1,21 @@
+(
+    seed: (0),
+    label: "пустыня",
+    size_m: 100.0,
+    resolution: 0.5,
+    base: (
+        z0: 3.901903,
+        gx: 0.0,
+        gy: 0.0,
+    ),
+    water_level: None,
+    features: [],
+    noise: (
+        octaves: 6,
+        frequency: 0.065358706,
+        lacunarity: 2.0,
+        persistence: 0.5,
+        amplitude: 0.126353,
+    ),
+    point_jitter: 0.03,
+)

@@ -1,7 +1,7 @@
 (
     seed: (12648430),
     name: "desert",
-    landscape_id: "plain",
+    landscape_id: "desert",
     tree_id: "deciduous-tree",
     bush_id: "bush",
     grass_id: "tall-grass",

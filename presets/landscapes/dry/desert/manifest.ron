@@ -1,0 +1,6 @@
+(
+    id: "desert",
+    name: "пустыня",
+    description: "",
+    kind: "desert",
+)

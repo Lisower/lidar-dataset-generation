@@ -36,7 +36,9 @@ fn preset_rel(preset: LandscapePreset) -> String {
         | LandscapePreset::MultiLevel
         | LandscapePreset::CanyonLedge
         | LandscapePreset::Gorge
-        | LandscapePreset::Hills => "dry",
+        | LandscapePreset::Hills
+        | LandscapePreset::Desert
+        | LandscapePreset::Dunes => "dry",
     };
     format!("{group}/{}", preset.kind())
 }

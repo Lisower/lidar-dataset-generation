@@ -56,11 +56,15 @@ pub enum LandscapePreset {
     Waterfalls,
     /// Холмистая местность: несколько широких извилистых гряд.
     Hills,
+    /// Ровная пустыня: почти плоская песчаная равнина без воды.
+    Desert,
+    /// Песчаные дюны: параллельные гряды с длинным наветренным склоном.
+    Dunes,
 }
 
 impl LandscapePreset {
     /// Все пресеты в порядке переключения.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 14] = [
         Self::Plain,
         Self::Slope,
         Self::PlainSlope,
@@ -73,6 +77,8 @@ impl LandscapePreset {
         Self::SlopingRiver,
         Self::Waterfalls,
         Self::Hills,
+        Self::Desert,
+        Self::Dunes,
     ];
 
     /// Название для панели информации.
@@ -90,6 +96,8 @@ impl LandscapePreset {
             Self::SlopingRiver => "наклонная река",
             Self::Waterfalls => "водопады",
             Self::Hills => "холмы",
+            Self::Desert => "пустыня",
+            Self::Dunes => "дюны",
         }
     }
 
@@ -113,6 +121,8 @@ impl LandscapePreset {
             Self::SlopingRiver => "sloping-river",
             Self::Waterfalls => "waterfall",
             Self::Hills => "hills",
+            Self::Desert => "desert",
+            Self::Dunes => "dunes",
         }
     }
 
@@ -145,6 +155,8 @@ impl LandscapePreset {
             "sloping-river" => Some(Self::SlopingRiver),
             "waterfall" => Some(Self::Waterfalls),
             "hills" => Some(Self::Hills),
+            "desert" => Some(Self::Desert),
+            "dunes" => Some(Self::Dunes),
             _ => None,
         }
     }
@@ -172,6 +184,8 @@ impl LandscapePreset {
                 Some(Self::Waterfalls)
             }
             "hills" | "холмы" => Some(Self::Hills),
+            "desert" | "пустыня" | "ровная пустыня" => Some(Self::Desert),
+            "dunes" | "дюны" | "барханы" | "песчаные дюны" => Some(Self::Dunes),
             _ => None,
         }
     }
@@ -192,6 +206,8 @@ pub fn resolve(preset: LandscapePreset, seed: Seed) -> LandscapeConfig {
         LandscapePreset::SlopingRiver => sloping_river(seed),
         LandscapePreset::Waterfalls => waterfalls(seed),
         LandscapePreset::Hills => hills(seed),
+        LandscapePreset::Desert => desert(seed),
+        LandscapePreset::Dunes => dunes(seed),
     };
     cfg.seed = seed;
     cfg.label = preset.label().to_string();
@@ -700,6 +716,42 @@ fn hills(seed: Seed) -> LandscapeConfig {
     }
 }
 
+/// Ровная пустыня: плоская песчаная равнина с очень слабым шумом.
+fn desert(seed: Seed) -> LandscapeConfig {
+    let mut rng = rng_for(LandscapePreset::Desert, seed);
+    LandscapeConfig {
+        seed,
+        base: BasePlane::flat(range(&mut rng, 2.0, 5.0)),
+        noise: rocky(LandscapePreset::Desert, seed, (0.10, 0.15), (0.04, 0.08)),
+        ..default_config()
+    }
+}
+
+/// Песчаные дюны: параллельные асимметричные гряды поперёк случайной оси.
+/// Длинный наветренный склон поднимается на 15 м, короткий подветренный
+/// спускается обратно за 7 м; высота каждого гребня слегка варьируется.
+fn dunes(seed: Seed) -> LandscapeConfig {
+    let mut rng = rng_for(LandscapePreset::Dunes, seed);
+    let axis = Vec2::from_angle(rng.random_range(0.0..std::f32::consts::TAU)) * 90.0;
+    let mut nodes = Vec::new();
+    for i in -4..=4 {
+        let foot = i as f32 * 22.0;
+        nodes.push((foot, 0.0));
+        nodes.push((foot + 15.0, rng.random_range(2.0..4.0)));
+    }
+    let feature = TerrainFeature::Step(StepFeature {
+        curve: winding_path(-axis, axis, 6.0, 3, 32, seed.with_label("дюны-ось")),
+        profile: Profile::new(nodes, true),
+    });
+    LandscapeConfig {
+        seed,
+        base: BasePlane::flat(range(&mut rng, 2.0, 5.0)),
+        features: vec![feature],
+        noise: rocky(LandscapePreset::Dunes, seed, (0.12, 0.18), (0.04, 0.08)),
+        ..default_config()
+    }
+}
+
 /// Базовая конфигурация по умолчанию (остальные поля заполняются в пресетах).
 fn default_config() -> LandscapeConfig {
     LandscapeConfig {
@@ -750,6 +802,8 @@ mod tests {
             LandscapePreset::PlainSlope,
             LandscapePreset::MultiLevel,
             LandscapePreset::CanyonLedge,
+            LandscapePreset::Desert,
+            LandscapePreset::Dunes,
         ] {
             let c = resolve(p, Seed::new(1));
             assert!(c.water_level.is_none(), "{p:?}");
@@ -891,8 +945,40 @@ mod tests {
             LandscapePreset::from_name("hills"),
             Some(LandscapePreset::Hills)
         );
-        assert_eq!(LandscapePreset::Hills.next(), LandscapePreset::Plain);
+        assert_eq!(LandscapePreset::Hills.next(), LandscapePreset::Desert);
         assert_eq!(LandscapePreset::Waterfalls.next(), LandscapePreset::Hills);
+        assert_eq!(LandscapePreset::Dunes.next(), LandscapePreset::Plain);
         assert!(resolve(LandscapePreset::Hills, Seed::new(3)).features.len() >= 2);
+    }
+
+    #[test]
+    fn desert_and_dunes_are_resolvable_dry_presets() {
+        assert_eq!(
+            LandscapePreset::from_kind("desert"),
+            Some(LandscapePreset::Desert)
+        );
+        assert_eq!(
+            LandscapePreset::from_kind("dunes"),
+            Some(LandscapePreset::Dunes)
+        );
+        assert_eq!(
+            LandscapePreset::from_name("пустыня"),
+            Some(LandscapePreset::Desert)
+        );
+        assert_eq!(
+            LandscapePreset::from_name("дюны"),
+            Some(LandscapePreset::Dunes)
+        );
+        assert_eq!(LandscapePreset::Desert.kind(), "desert");
+        assert_eq!(LandscapePreset::Dunes.kind(), "dunes");
+
+        let desert = resolve(LandscapePreset::Desert, Seed::new(17));
+        assert!(desert.water_level.is_none());
+        assert!(desert.features.is_empty());
+        assert!(desert.noise.amplitude <= 0.15);
+
+        let dunes = resolve(LandscapePreset::Dunes, Seed::new(17));
+        assert!(dunes.water_level.is_none());
+        assert_eq!(dunes.features.len(), 1);
     }
 }
