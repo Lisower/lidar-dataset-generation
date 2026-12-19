@@ -182,12 +182,27 @@ cargo run -p lidar-simulator -- --list
 cargo run -p lidar-simulator -- --headless --preset terrains/open-field \
   --trajectory line --scan-step 0.2 --frames 24 --seed 42 \
   --output assets/export/field-scan.xyz
+# сферический снимок из точки (X, Y, Z):
+cargo run -p lidar-simulator -- --preset terrains/open-field \
+  --spherical 0 15 0 --scan-step 0.2 --seed 42 \
+  --output assets/export/field-spherical.ply
 # здание, более плотное исходное облако:
 cargo run -p lidar-simulator -- --headless --preset buildings/cabin \
   --source-step 0.08 --trajectory orbit --output assets/export/building-scan.xyz
 # справка:
 cargo run -p lidar-simulator -- --help
 ```
+
+Режим `--spherical X Y Z` записывает один кадр 360° × 180° без графического
+окна. Координаты позиции задаются в метрах с осью Y вверх. Сканер использует
+дальность 0.1–150 м и сохраняет ближайшую видимую точку каждой угловой
+ячейки. Шаг соответствует длине дуги на сфере радиуса 10 м. Параметры
+маршрута и поля зрения к сферическому кадру не применяются.
+
+Для программного вызова `lidar_simulator::sources::from_terrain(&terrain)`
+собирает сцену, а `scene.scan_spherical(position, &config, seed)` возвращает
+`ScanFrame` с точками и исходными индексами. Позиция из системы координат
+генератора территории переводится из `(x, y, z)` в `(x, z, -y)`.
 
 XYZ записывается общим экспортёром `generation-core`: `класс x y z` в каждой
 строке, Low Noise = 7; координаты сканера — Y вверх. Поддерживается также `.ply`.

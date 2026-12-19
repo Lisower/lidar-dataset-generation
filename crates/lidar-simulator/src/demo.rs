@@ -44,6 +44,56 @@ impl Default for DemoOptions {
     }
 }
 
+fn load_scene(
+    options: &DemoOptions,
+    store: Option<&PresetStore>,
+) -> Result<(ScanScene, String), String> {
+    let meta = if let Some(store) = store {
+        if let Some(id) = &options.preset {
+            Some(
+                store
+                    .meta(id)
+                    .ok_or_else(|| format!("Неизвестный пресет: {id}"))?,
+            )
+        } else {
+            let mut choices: Vec<_> = store
+                .presets
+                .iter()
+                .filter(|p| store.selected.contains(&p.id))
+                .collect();
+            choices.sort_by(|a, b| a.id.cmp(&b.id));
+            if choices.is_empty() {
+                return Err("Выберите объекты в Ctrl+S".into());
+            }
+            let mut rng = options.seed.with_label("scan-source").rng();
+            Some(choices[rng.random_range(0..choices.len())])
+        }
+    } else {
+        None
+    };
+    let source = if let Some(meta) = meta {
+        (
+            crate::sources::from_preset(
+                meta,
+                &store.unwrap().root,
+                options.seed,
+                options.source_step,
+            )?,
+            meta.id.clone(),
+        )
+    } else {
+        let building = Building::generate(&BuildingConfig {
+            seed: options.seed,
+            point_step: options.source_step,
+            wall_point_step: options.source_step,
+            point_jitter: 0.0,
+            ..default()
+        });
+        (ScanScene::from_building(&building), "building".into())
+    };
+    Ok(source)
+}
+
 #[derive(Resource)]
 struct Demo {
     options: DemoOptions,
@@ -70,49 +120,7 @@ impl Demo {
     }
 
     fn from_store(options: DemoOptions, store: Option<&PresetStore>) -> Result<Self, String> {
-        let meta = if let Some(store) = store {
-            if let Some(id) = &options.preset {
-                Some(
-                    store
-                        .meta(id)
-                        .ok_or_else(|| format!("Неизвестный пресет: {id}"))?,
-                )
-            } else {
-                let mut choices: Vec<_> = store
-                    .presets
-                    .iter()
-                    .filter(|p| store.selected.contains(&p.id))
-                    .collect();
-                choices.sort_by(|a, b| a.id.cmp(&b.id));
-                if choices.is_empty() {
-                    return Err("Выберите объекты в Ctrl+S".into());
-                }
-                let mut rng = options.seed.with_label("scan-source").rng();
-                Some(choices[rng.random_range(0..choices.len())])
-            }
-        } else {
-            None
-        };
-        let (scene, preset_label) = if let Some(meta) = meta {
-            (
-                crate::sources::from_preset(
-                    meta,
-                    &store.unwrap().root,
-                    options.seed,
-                    options.source_step,
-                )?,
-                meta.id.clone(),
-            )
-        } else {
-            let building = Building::generate(&BuildingConfig {
-                seed: options.seed,
-                point_step: options.source_step,
-                wall_point_step: options.source_step,
-                point_jitter: 0.0,
-                ..default()
-            });
-            (ScanScene::from_building(&building), "building".into())
-        };
+        let (scene, preset_label) = load_scene(&options, store)?;
         let bounds = SceneBounds::from_cloud(&scene.cloud).ok_or("Пустая сцена")?;
         let path = bounds.trajectory(options.trajectory, options.frames, options.seed);
         let pose = path[0];
@@ -229,11 +237,15 @@ impl Demo {
 
 pub fn validate_options(options: &DemoOptions) -> Result<(), &'static str> {
     options.scanner.validate()?;
-    if !options.source_step.is_finite() || options.source_step < 0.02 {
-        return Err("source-step должен быть не меньше 0.02 м");
-    }
     if !(1..=10000).contains(&options.frames) {
         return Err("frames должен быть от 1 до 10000");
+    }
+    validate_input_output(options)
+}
+
+fn validate_input_output(options: &DemoOptions) -> Result<(), &'static str> {
+    if !options.source_step.is_finite() || options.source_step < 0.02 {
+        return Err("source-step должен быть не меньше 0.02 м");
     }
     if !matches!(
         Path::new(&options.output)
@@ -318,11 +330,36 @@ pub fn export_ply(cloud: &PointCloud, path: impl AsRef<Path>) -> std::io::Result
     out.flush()
 }
 
-pub fn run_headless(options: DemoOptions) -> Result<(), Box<dyn std::error::Error>> {
-    validate_options(&options)?;
+/// Экспорт одного сферического снимка из заданной мировой позиции.
+pub fn run_spherical(
+    options: DemoOptions,
+    position: Vec3,
+) -> Result<(), Box<dyn std::error::Error>> {
+    validate_input_output(&options)?;
+    let store = load_preset_store();
+    let (scene, _) = load_scene(&options, Some(&store))?;
+    let frame = scene.scan_spherical(position, &options.scanner, options.seed.child(0))?;
+    export_scan(&frame.cloud, &options.output)?;
+    println!(
+        "Кадров: 1, исходных точек: {}, увидено: {}, итог с Low Noise: {}. Файл: {}",
+        scene.cloud.len(),
+        frame.source_indices.len(),
+        frame.cloud.len(),
+        options.output
+    );
+    Ok(())
+}
+
+fn load_preset_store() -> PresetStore {
     let selector = preset_selector();
     let mut store = PresetStore::discover_all(&selector.presets_root);
     store.load_selection(&selector.settings_dir);
+    store
+}
+
+pub fn run_headless(options: DemoOptions) -> Result<(), Box<dyn std::error::Error>> {
+    validate_options(&options)?;
+    let store = load_preset_store();
     let mut demo = Demo::from_store(options, Some(&store))?;
     demo.accumulated = ScanAccumulator::new(demo.scene.cloud.len());
     for index in 0..demo.path.len() {

@@ -19,7 +19,7 @@ use occlusion::Occlusion;
 #[derive(Clone, Debug)]
 pub struct ScannerConfig {
     /// Шаг на плоскости камеры в 10 м от сканера, м.
-    /// Проекция перспективная: плотность падает с дальностью и углом падения.
+    /// Для сферического кадра это длина дуги на сфере радиуса 10 м.
     pub sample_step: f32,
     pub horizontal_fov: f32,
     pub vertical_fov: f32,
@@ -27,7 +27,7 @@ pub struct ScannerConfig {
     pub max_range: f32,
     /// Вероятность ДОБАВИТЬ шумовую точку к каждому принятому отсчёту.
     pub noise_probability: f32,
-    /// Максимальное смещение по каждой локальной оси камеры, м.
+    /// Максимальное смещение по каждой оси камеры (мировой оси для сферы), м.
     pub noise_extent: f32,
     /// Допуск к поверхности, м (для численных ошибок и jitter генератора).
     pub surface_tolerance: f32,
@@ -50,13 +50,17 @@ impl Default for ScannerConfig {
 
 impl ScannerConfig {
     pub fn validate(&self) -> Result<(), &'static str> {
-        if !self.sample_step.is_finite() || self.sample_step <= 0.0 {
-            return Err("sample_step должен быть конечным и положительным");
-        }
         for angle in [self.horizontal_fov, self.vertical_fov] {
             if !angle.is_finite() || angle <= 0.0 || angle >= std::f32::consts::PI {
                 return Err("поле зрения должно быть между 0 и PI");
             }
+        }
+        self.validate_measurement()
+    }
+
+    fn validate_measurement(&self) -> Result<(), &'static str> {
+        if !self.sample_step.is_finite() || self.sample_step <= 0.0 {
+            return Err("sample_step должен быть конечным и положительным");
         }
         if !self.min_range.is_finite()
             || !self.max_range.is_finite()
@@ -164,10 +168,72 @@ impl ScanScene {
         {
             return Err("некорректная поза сканера");
         }
-        let mut cells = BTreeMap::<(i64, i64), (usize, f32)>::new();
         let inverse_rotation = pose.rotation.inverse();
         let tan_h = (config.horizontal_fov * 0.5).tan();
         let tan_v = (config.vertical_fov * 0.5).tan();
+        Ok(self.scan_projected(pose, config, seed, |delta| {
+            let local = inverse_rotation * delta;
+            let depth = -local.z;
+            if depth <= 0.0 || local.x.abs() > depth * tan_h || local.y.abs() > depth * tan_v {
+                return None;
+            }
+            // Z-buffer на плоскости камеры: один ближайший видимый возврат
+            // на луч/ячейку. Мировая сетка создавала одинаковую плотность
+            // на фронтальных и почти касательных поверхностях.
+            let projected = Vec2::new(local.x, local.y) * (10.0 / depth);
+            let p = (projected / config.sample_step).floor();
+            Some((p.x as i64, p.y as i64))
+        }))
+    }
+
+    /// Сферический кадр 360° × 180° из мировой позиции (Y-up).
+    /// Угловой шаг задаётся отношением `sample_step / 10`; поля FOV не используются.
+    pub fn scan_spherical(
+        &self,
+        position: Vec3,
+        config: &ScannerConfig,
+        seed: Seed,
+    ) -> Result<ScanFrame, &'static str> {
+        use std::f64::consts::{FRAC_PI_2, PI, TAU};
+
+        config.validate_measurement()?;
+        if !position.is_finite() {
+            return Err("некорректная позиция сканера");
+        }
+        let step = f64::from(config.sample_step) / 10.0;
+        let azimuth_cells = (TAU / step).ceil();
+        let elevation_cells = (PI / step).ceil();
+        let pose = ScannerPose {
+            position,
+            rotation: Quat::IDENTITY,
+        };
+        Ok(self.scan_projected(pose, config, seed, |delta| {
+            let horizontal = f64::from(delta.x).hypot(f64::from(delta.z));
+            let elevation = f64::from(delta.y).atan2(horizontal);
+            let row = ((elevation + FRAC_PI_2) / PI * elevation_cells)
+                .floor()
+                .min(elevation_cells - 1.0);
+            let column = if horizontal == 0.0 {
+                0.0
+            } else {
+                let azimuth = f64::from(delta.x).atan2(f64::from(delta.z));
+                // Ячейка с индексом 0 перекрывает начало и конец оборота.
+                (azimuth / TAU * azimuth_cells)
+                    .round()
+                    .rem_euclid(azimuth_cells)
+            };
+            Some((column as i64, row as i64))
+        }))
+    }
+
+    fn scan_projected(
+        &self,
+        pose: ScannerPose,
+        config: &ScannerConfig,
+        seed: Seed,
+        project: impl Fn(Vec3) -> Option<(i64, i64)>,
+    ) -> ScanFrame {
+        let mut cells = BTreeMap::<(i64, i64), (usize, f32)>::new();
         for (index, point) in self.cloud.points.iter().enumerate() {
             let delta = point.position - pose.position;
             let distance = delta.length();
@@ -178,17 +244,9 @@ impl ScanScene {
             {
                 continue;
             }
-            let local = inverse_rotation * delta;
-            let depth = -local.z;
-            if depth <= 0.0 || local.x.abs() > depth * tan_h || local.y.abs() > depth * tan_v {
+            let Some(key) = project(delta) else {
                 continue;
-            }
-            // Z-buffer на плоскости камеры: один ближайший видимый возврат
-            // на луч/ячейку. Мировая сетка создавала одинаковую плотность
-            // на фронтальных и почти касательных поверхностях.
-            let projected = Vec2::new(local.x, local.y) * (10.0 / depth);
-            let p = (projected / config.sample_step).floor();
-            let key = (p.x as i64, p.y as i64);
+            };
             if cells
                 .get(&key)
                 .is_some_and(|&(_, nearest)| nearest <= distance)
@@ -226,10 +284,10 @@ impl ScanScene {
                 ));
             }
         }
-        Ok(ScanFrame {
+        ScanFrame {
             source_indices,
             cloud,
-        })
+        }
     }
 }
 

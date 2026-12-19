@@ -1,11 +1,27 @@
-use lidar_simulator::demo::{DemoOptions, run, run_headless};
+use bevy::prelude::Vec3;
+use lidar_simulator::demo::{DemoOptions, run, run_headless, run_spherical};
 use lidar_simulator::trajectory::TrajectoryKind;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut options = DemoOptions::default();
     let mut headless = false;
+    let mut spherical_position = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
+        if arg == "--spherical" {
+            let mut coordinate = || -> Result<f32, Box<dyn std::error::Error>> {
+                let value = args
+                    .next()
+                    .ok_or("--spherical: ожидаются координаты X Y Z")?;
+                let value: f32 = value.parse()?;
+                if !value.is_finite() {
+                    return Err("--spherical: координаты должны быть конечными".into());
+                }
+                Ok(value)
+            };
+            spherical_position = Some(Vec3::new(coordinate()?, coordinate()?, coordinate()?));
+            continue;
+        }
         if arg == "--headless" {
             headless = true;
             continue;
@@ -24,7 +40,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         if arg == "--help" || arg == "-h" {
             println!(
-                "lidar-simulator [--headless] [--list] [--preset buildings/cabin]\n  [--trajectory orbit|line] [--fixed-fov] [--source-step 0.3]\n  [--scan-step 0.25] [--noise-probability 0.02] [--noise-extent 0.12]\n  [--frames 24] [--seed 12648430] [--output assets/export/scan.xyz]\nШаг сканера задаётся на плоскости в 10 м от камеры. Ctrl+S: выбор пресетов."
+                "lidar-simulator [--headless] [--list] [--preset buildings/cabin]\n  [--spherical X Y Z | --trajectory orbit|line] [--fixed-fov] [--source-step 0.3]\n  [--scan-step 0.25] [--noise-probability 0.02] [--noise-extent 0.12]\n  [--frames 24] [--seed 12648430] [--output assets/export/scan.xyz]\n--spherical X Y Z: один снимок 360° × 180° в Y-up без окна.\nШаг задаётся на плоскости или сфере в 10 м от сканера. Ctrl+S: выбор пресетов."
             );
             return Ok(());
         }
@@ -65,7 +81,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             _ => unreachable!(),
         }
     }
-    if headless {
+    if let Some(position) = spherical_position {
+        run_spherical(options, position)?;
+    } else if headless {
         run_headless(options)?;
     } else {
         run(options)?;

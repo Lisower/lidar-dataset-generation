@@ -73,6 +73,43 @@ fn landscape_triangles(landscape: &Landscape, triangles: &mut Vec<[Vec3; 3]>) {
     }
 }
 
+/// Готовит точки и треугольники территории в мировых координатах Y-up:
+/// (x, y, z) генератора переходят в (x, z, -y).
+pub fn from_terrain(scene: &terrains_generator::TerrainScene) -> ScanScene {
+    let mut triangles = Vec::new();
+    landscape_triangles(&scene.landscape, &mut triangles);
+    for placed in &scene.buildings {
+        let world = y_up()
+            * Mat4::from_rotation_translation(
+                Quat::from_rotation_z(placed.rotation),
+                placed.position,
+            );
+        building_triangles(&placed.building.root, world, &mut triangles);
+    }
+    for placed in scene.trees.iter().chain(&scene.bushes) {
+        let height = scene
+            .landscape
+            .heightfield
+            .height_at(placed.position.x, placed.position.y);
+        let world = y_up()
+            * Mat4::from_rotation_translation(
+                Quat::from_rotation_z(placed.rotation),
+                placed.position.extend(height),
+            );
+        plant_triangles(&placed.plant.root, world, &mut triangles);
+    }
+    for instance in &scene.grass.instances {
+        plant_triangles(
+            &scene.grass.variants[instance.variant].part,
+            y_up() * instance.matrix(),
+            &mut triangles,
+        );
+    }
+    let mut cloud = scene.point_cloud();
+    cloud.transform_by(y_up());
+    ScanScene::new(cloud, triangles)
+}
+
 pub fn from_preset(
     meta: &PresetMeta,
     root: &Path,
@@ -126,35 +163,7 @@ pub fn from_preset(
             let data: terrains_generator::TerrainPresetData =
                 load_preset_config(meta).ok_or_else(error)?;
             let scene = terrains_generator::try_generate_from_data(&data, seed, Some(root))?;
-            landscape_triangles(&scene.landscape, &mut triangles);
-            for placed in &scene.buildings {
-                let world = y_up()
-                    * Mat4::from_rotation_translation(
-                        Quat::from_rotation_z(placed.rotation),
-                        placed.position,
-                    );
-                building_triangles(&placed.building.root, world, &mut triangles);
-            }
-            for placed in scene.trees.iter().chain(&scene.bushes) {
-                let height = scene
-                    .landscape
-                    .heightfield
-                    .height_at(placed.position.x, placed.position.y);
-                let world = y_up()
-                    * Mat4::from_rotation_translation(
-                        Quat::from_rotation_z(placed.rotation),
-                        placed.position.extend(height),
-                    );
-                plant_triangles(&placed.plant.root, world, &mut triangles);
-            }
-            for instance in &scene.grass.instances {
-                plant_triangles(
-                    &scene.grass.variants[instance.variant].part,
-                    y_up() * instance.matrix(),
-                    &mut triangles,
-                );
-            }
-            cloud = scene.point_cloud();
+            return Ok(from_terrain(&scene));
         }
         _ => return Err(format!("Неизвестная категория: {}", meta.id)),
     }

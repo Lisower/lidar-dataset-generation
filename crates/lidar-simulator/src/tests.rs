@@ -544,3 +544,56 @@ fn assets_dir_points_at_buildings_fonts() {
         dir.display()
     );
 }
+
+#[test]
+fn spherical_scan_covers_all_axes_and_uses_nearest_return_across_seam() {
+    let scene = ScanScene::new(
+        cloud(&[
+            Vec3::new(-0.02, 0.0, 4.0),
+            Vec3::new(0.01, 0.0, 2.0),
+            Vec3::NEG_Z * 2.0,
+            Vec3::X * 2.0,
+            Vec3::NEG_X * 2.0,
+            Vec3::Y * 2.0,
+            Vec3::NEG_Y * 2.0,
+            Vec3::ZERO,
+            Vec3::Y * 20.0,
+        ]),
+        vec![],
+    );
+    let cfg = ScannerConfig {
+        max_range: 10.0,
+        horizontal_fov: 0.0,
+        vertical_fov: f32::NAN,
+        ..config()
+    };
+    let frame = scene.scan_spherical(Vec3::ZERO, &cfg, Seed(1)).unwrap();
+    assert_eq!(frame.source_indices, vec![1, 2, 3, 4, 5, 6]);
+}
+
+#[test]
+fn spherical_scan_filters_occluded_points_and_reproduces_noise() {
+    let scene = ScanScene::new(
+        cloud(&[Vec3::NEG_Z * 3.0, Vec3::NEG_Z * 2.0, Vec3::Z]),
+        wall(-2.0),
+    );
+    let cfg = ScannerConfig {
+        noise_probability: 1.0,
+        ..config()
+    };
+    let a = scene.scan_spherical(Vec3::ZERO, &cfg, Seed(42)).unwrap();
+    let b = scene.scan_spherical(Vec3::ZERO, &cfg, Seed(42)).unwrap();
+    assert_eq!(a.source_indices, vec![1, 2]);
+    assert_eq!(a.cloud, b.cloud);
+    assert_eq!(a.cloud.len(), 4);
+    assert!(
+        a.cloud.points[2..]
+            .iter()
+            .all(|p| p.class == PointClass::LowNoise)
+    );
+    assert!(
+        scene
+            .scan_spherical(Vec3::splat(f32::NAN), &cfg, Seed(42))
+            .is_err()
+    );
+}
