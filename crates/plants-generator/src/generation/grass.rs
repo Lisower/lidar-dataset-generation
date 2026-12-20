@@ -66,10 +66,9 @@ pub fn generate_tuft(config: &PlantConfig, seed: Seed) -> GrassTuft {
 
     // Плотная сердцевина + редкая окраина: распределение по радиусу ближе к центру.
     for i in 0..blade_count {
-        let angle = std::f32::consts::TAU * i as f32 / blade_count as f32
-            + rng.random_range(-0.4..0.4);
-        let dist =
-            rng.random_range(0.0f32..1.0).powf(1.6) * g.tuft_radius.max(0.01);
+        let angle =
+            std::f32::consts::TAU * i as f32 / blade_count as f32 + rng.random_range(-0.4..0.4);
+        let dist = rng.random_range(0.0f32..1.0).powf(1.6) * g.tuft_radius.max(0.01);
         let base = Vec3::new(angle.cos() * dist, angle.sin() * dist, 0.0);
 
         // Индивидуальная высота и наклон травинки.

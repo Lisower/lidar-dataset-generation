@@ -3,13 +3,10 @@
 //! Проверяем детерминизм от seed, достоверность генерации для всех пресетов,
 //! ограничение числа веток и непересечение объектов в множественном режиме.
 
-
 use bevy::math::Vec3;
 use generation_core::Seed;
 
-use crate::generation::{
-    GenerationMode, PlantConfig, PlantPreset, PlantScene, PlantType, resolve,
-};
+use crate::generation::{GenerationMode, PlantConfig, PlantPreset, PlantScene, PlantType, resolve};
 
 /// Сцена для пресета и seed.
 fn scene(preset: PlantPreset, seed: u64, mode: GenerationMode) -> PlantScene {
@@ -48,7 +45,11 @@ fn deep_levels_branch_normally() {
 
             // Иерархия доходит до глубоких уровней (у дерева — до 12-го).
             let max_level = skeleton.points.iter().map(|p| p.level).max().unwrap_or(0);
-            let min_deep = if preset == PlantPreset::DeciduousTree { 10 } else { 6 };
+            let min_deep = if preset == PlantPreset::DeciduousTree {
+                10
+            } else {
+                6
+            };
             assert!(
                 max_level >= min_deep,
                 "{preset:?} seed={seed}: ветки не доходят до глубоких уровней (max={max_level})"
@@ -80,7 +81,10 @@ fn canopy_spreads_horizontally() {
             }
         }
 
-        assert!(r_max > 0.5, "seed={seed}: крона почти без размаха (r_max={r_max})");
+        assert!(
+            r_max > 0.5,
+            "seed={seed}: крона почти без размаха (r_max={r_max})"
+        );
         let frac = bunched as f32 / total.max(1) as f32;
         assert!(
             frac < 0.4,
@@ -132,10 +136,7 @@ fn every_preset_yields_something() {
     for preset in PlantPreset::ALL {
         for mode in [GenerationMode::Single, GenerationMode::Multiple] {
             let s = scene(preset, 7, mode);
-            assert!(
-                s.object_count() > 0,
-                "{preset:?} {mode:?}: пустая сцена"
-            );
+            assert!(s.object_count() > 0, "{preset:?} {mode:?}: пустая сцена");
             assert!(s.cloud_points > 0, "{preset:?} {mode:?}: нет точек");
             assert!(s.max_height > 0.0, "{preset:?} {mode:?}: нулевая высота");
         }
@@ -212,13 +213,20 @@ fn conifers_have_high_trunk_and_green_crown() {
 
             let s = scene(preset, seed, GenerationMode::Single);
             let plant = &s.plants[0].plant;
-            let min_height = if preset == PlantPreset::Fir { 4.0 } else { 12.0 };
+            let min_height = if preset == PlantPreset::Fir {
+                4.0
+            } else {
+                12.0
+            };
             assert!(
                 plant.height > min_height,
                 "{preset:?} seed={seed}: рост {:.1} — хвойное должно быть высоким",
                 plant.height
             );
-            assert!(plant.extent > 1.0, "{preset:?} seed={seed}: крона почти без размаха");
+            assert!(
+                plant.extent > 1.0,
+                "{preset:?} seed={seed}: крона почти без размаха"
+            );
             assert!(
                 plant.extent < plant.height,
                 "{preset:?} seed={seed}: крона шире, чем дерево высоким"
@@ -344,8 +352,7 @@ fn multiple_mode_no_overlap() {
     for preset in [PlantPreset::DeciduousTree, PlantPreset::Bush] {
         for seed in 0..8u64 {
             let s = scene(preset, seed, GenerationMode::Multiple);
-            let positions: Vec<bevy::math::Vec2> =
-                s.plants.iter().map(|p| p.position).collect();
+            let positions: Vec<bevy::math::Vec2> = s.plants.iter().map(|p| p.position).collect();
             for i in 0..s.plants.len() {
                 for j in (i + 1)..s.plants.len() {
                     let need = (s.plants[i].plant.extent + s.plants[j].plant.extent) * 0.9;

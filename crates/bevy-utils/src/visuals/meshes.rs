@@ -11,7 +11,10 @@ use generation_core::geometry::{Polygon, box_polygons, cone_polygons, n_gon_poly
 ///
 /// Нормаль вычисляется для каждой грани отдельно (плоское затенение).
 pub fn mesh_from_polygons(polygons: &[Polygon]) -> Mesh {
-    let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
+    let mut mesh = Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::default(),
+    );
 
     let mut vertices: Vec<[f32; 3]> = Vec::new();
     let mut normals: Vec<[f32; 3]> = Vec::new();

@@ -15,13 +15,7 @@
 //! каньоны и каскады не «слизываются»).
 
 /// 4-связные соседи узла; заполняет `out`, возвращает число соседей.
-fn neighbors4(
-    i: usize,
-    j: usize,
-    n: usize,
-    m: usize,
-    out: &mut [(usize, usize); 4],
-) -> usize {
+fn neighbors4(i: usize, j: usize, n: usize, m: usize, out: &mut [(usize, usize); 4]) -> usize {
     let mut k = 0;
     if i > 0 {
         out[k] = (i - 1, j);
@@ -46,15 +40,7 @@ fn neighbors4(
 /// перепад с соседом больше `talus * step` (тангенс угла откоса `talus`).
 /// Доля `rate` избытка переносится к соседу. Один проход читает исходник и
 /// накапливает поправки, поэтому детерминирован и не зависит от порядка обхода.
-pub fn thermal(
-    h: &mut [f32],
-    n: usize,
-    m: usize,
-    step: f32,
-    talus: f32,
-    rate: f32,
-    iters: usize,
-) {
+pub fn thermal(h: &mut [f32], n: usize, m: usize, step: f32, talus: f32, rate: f32, iters: usize) {
     if n == 0 || m == 0 {
         return;
     }
@@ -163,10 +149,16 @@ mod tests {
         // Центр остаётся выше периферии.
         assert!(h[center as usize * n + center as usize] > h[0]);
         // Ужесточение перепада: вершина ниже, подножие выше исходного.
-        assert!(h[center as usize * n + center as usize] < original[center as usize * n + center as usize]);
+        assert!(
+            h[center as usize * n + center as usize]
+                < original[center as usize * n + center as usize]
+        );
         let edge_mid = h[center as usize]; // середина нижней кромки
         let orig_mid = original[center as usize];
-        assert!(edge_mid > orig_mid - 1e-4, "материал должен осесть к подножию");
+        assert!(
+            edge_mid > orig_mid - 1e-4,
+            "материал должен осесть к подножию"
+        );
     }
 
     #[test]
@@ -175,7 +167,9 @@ mod tests {
         let mut a = vec![0f32; n * n];
         for j in 0..n {
             for i in 0..n {
-                a[j * n + i] = (i as f32 * 0.9).sin() + (j as f32 * 0.7).cos() * 2.0 + (i * j % 7) as f32 * 0.1;
+                a[j * n + i] = (i as f32 * 0.9).sin()
+                    + (j as f32 * 0.7).cos() * 2.0
+                    + (i * j % 7) as f32 * 0.1;
             }
         }
         let mut b = a.clone();

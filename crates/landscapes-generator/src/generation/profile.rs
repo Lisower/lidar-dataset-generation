@@ -69,7 +69,11 @@ impl Profile {
             return b.y;
         }
         let t = ((d - a.x) / span).clamp(0.0, 1.0);
-        let k = if self.smooth { t * t * (3.0 - 2.0 * t) } else { t };
+        let k = if self.smooth {
+            t * t * (3.0 - 2.0 * t)
+        } else {
+            t
+        };
         a.y + (b.y - a.y) * k
     }
 
@@ -109,13 +113,7 @@ impl Profile {
     pub fn dip(depth: f32, width: f32) -> Self {
         let w = width * 0.5;
         Self::new(
-            vec![
-                (-1e3, 0.0),
-                (-w, 0.0),
-                (0.0, -depth),
-                (w, 0.0),
-                (1e3, 0.0),
-            ],
+            vec![(-1e3, 0.0), (-w, 0.0), (0.0, -depth), (w, 0.0), (1e3, 0.0)],
             true,
         )
     }

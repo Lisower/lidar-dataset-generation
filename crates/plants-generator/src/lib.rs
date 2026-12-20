@@ -20,8 +20,8 @@ pub mod visual;
 mod tests;
 
 pub use generation::{
-    BranchGen, BranchLevels, FoliageConfig, GenerationMode, GrassTuft, Part, Plant, PlantConfig,
-    PlantPreset, PlantScene, PlantSkeleton, PlantType, PlacedPlant, PlacedTuft, resolve,
+    BranchGen, BranchLevels, FoliageConfig, GenerationMode, GrassTuft, Part, PlacedPlant,
+    PlacedTuft, Plant, PlantConfig, PlantPreset, PlantScene, PlantSkeleton, PlantType, resolve,
 };
 pub use plugin::PlantsPlugin;
-pub use visual::{PlantsRoot, PlacedPlantMarker, PlacedTuftMarker, PointCloudEntity, VisualMesh};
+pub use visual::{PlacedPlantMarker, PlacedTuftMarker, PlantsRoot, PointCloudEntity, VisualMesh};

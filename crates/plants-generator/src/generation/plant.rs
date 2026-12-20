@@ -16,12 +16,7 @@ use generation_core::point_clouds::primitives::{GridNoise, apply_noise};
 use generation_core::{PointCloud, Seed};
 
 use super::config::{PlantConfig, PlantPreset};
-use super::foliage::{
-    build_agave_edges,
-    build_cactus_flower,
-    build_cactus_needles,
-    build_foliage,
-};
+use super::foliage::{build_agave_edges, build_cactus_flower, build_cactus_needles, build_foliage};
 use super::part::Part;
 use super::skeleton::PlantSkeleton;
 
@@ -97,48 +92,24 @@ impl Plant {
             let (_, faces, cloud) = &mut by_color[bucket];
             let midpoint = p0 + offset * 0.5;
             let polygons = if config.preset == PlantPreset::CactusSmall {
-                cactus_small_polygons(
-                    r0,
-                    r1,
-                    height,
-                    sides,
-                    axis,
-                )
+                cactus_small_polygons(r0, r1, height, sides, axis)
             } else if config.preset == PlantPreset::CactusLarge {
                 // Небольшое перекрытие соседних сегментов закрывает щели
                 // в местах изгиба рук кактуса.
                 let joint_overlap = (r0.min(r1) * 0.65).min(0.16);
 
-                cactus_side_polygons(
-                    r0,
-                    r1,
-                    height + joint_overlap * 2.0,
-                    sides,
-                    axis,
-                )
+                cactus_side_polygons(r0, r1, height + joint_overlap * 2.0, sides, axis)
             } else if config.preset == PlantPreset::Yucca {
-                yucca_trunk_polygons(
-                    r0,
-                    r1,
-                    height,
-                    sides,
-                    axis,
-                )
+                yucca_trunk_polygons(r0, r1, height, sides, axis)
             } else if config.preset == PlantPreset::Oak && end.level == 0 {
-                oak_trunk_polygons(
-                    r0,
-                    r1,
-                    height,
-                    sides,
-                    axis,
-                )
+                oak_trunk_polygons(r0, r1, height, sides, axis)
             } else {
                 cone_side_polygons(r0, r1, height, sides, axis)
             };
             for poly in polygons {
                 faces.push(translate_polygon(&poly, midpoint));
             }
-                        if config.preset == PlantPreset::CactusSmall {
+            if config.preset == PlantPreset::CactusSmall {
                 cloud.extend(cactus_small_cloud(
                     r0,
                     r1,
@@ -221,7 +192,7 @@ impl Plant {
             )
             .child(needles_part)
             .child(flower_part)
-                } else if config.preset == PlantPreset::Agave {
+        } else if config.preset == PlantPreset::Agave {
             let edges = build_agave_edges(&skeleton, config);
 
             let leaves_part = Part::new(
@@ -297,14 +268,7 @@ fn clamp_cloud_to_ground(mut cloud: PointCloud) -> PointCloud {
 }
 
 /// Сегмент ветки, посаженный в `p0` (локальные координаты растения).
-fn branch_cone_cloud(
-    r0: f32,
-    r1: f32,
-    height: f32,
-    axis: Vec3,
-    p0: Vec3,
-    step: f32,
-) -> Vec<Vec3> {
+fn branch_cone_cloud(r0: f32, r1: f32, height: f32, axis: Vec3, p0: Vec3, step: f32) -> Vec<Vec3> {
     if step <= 1e-4 {
         return Vec::new();
     }
@@ -333,14 +297,7 @@ fn branch_cone_cloud(
 /// Облако точек маленького кактуса:
 /// точки распределяются по поверхности каждого отдельного побега,
 /// сохраняя его вертикальную форму и продольные рёбра.
-fn cactus_small_cloud(
-    r0: f32,
-    r1: f32,
-    height: f32,
-    axis: Vec3,
-    p0: Vec3,
-    step: f32,
-) -> Vec<Vec3> {
+fn cactus_small_cloud(r0: f32, r1: f32, height: f32, axis: Vec3, p0: Vec3, step: f32) -> Vec<Vec3> {
     if step <= 1e-4 || height <= 1e-4 {
         return Vec::new();
     }
@@ -368,9 +325,7 @@ fn cactus_small_cloud(
         let cap_start = 0.82_f32;
         let cap_factor = if t > cap_start {
             let cap_t = (t - cap_start) / (1.0 - cap_start);
-            (cap_t * std::f32::consts::FRAC_PI_2)
-                .cos()
-                .max(0.08)
+            (cap_t * std::f32::consts::FRAC_PI_2).cos().max(0.08)
         } else {
             1.0
         };
@@ -378,15 +333,13 @@ fn cactus_small_cloud(
         let radius = base_radius * cap_factor;
 
         for rib in 0..rib_count {
-            let angle =
-                std::f32::consts::TAU * rib as f32 / rib_count as f32;
+            let angle = std::f32::consts::TAU * rib as f32 / rib_count as f32;
 
             // Небольшое чередование радиуса подчёркивает рёбра,
             // но не превращает облако в сплошной овальный объём.
             let relief = if rib % 2 == 0 { 1.045 } else { 0.955 };
 
-            let radial =
-                u * angle.cos() + v * angle.sin();
+            let radial = u * angle.cos() + v * angle.sin();
 
             out.push(center + radial * radius * relief);
         }
@@ -397,13 +350,7 @@ fn cactus_small_cloud(
 
 /// Ребристая поверхность маленького кактуса
 /// с плавно закруглённой верхушкой.
-fn cactus_small_polygons(
-    r0: f32,
-    r1: f32,
-    height: f32,
-    sides: usize,
-    axis: Vec3,
-) -> Vec<Polygon> {
+fn cactus_small_polygons(r0: f32, r1: f32, height: f32, sides: usize, axis: Vec3) -> Vec<Polygon> {
     let (u, v) = basis(axis);
 
     let rib_count = sides.max(6);
@@ -441,10 +388,7 @@ fn cactus_small_polygons(
 
         let mid = (c0 * relief0 + c1 * relief1) * 0.5;
 
-        polys.push(
-            Polygon::quad(b0, b1, t1, t0)
-                .oriented(mid),
-        );
+        polys.push(Polygon::quad(b0, b1, t1, t0).oriented(mid));
     }
 
     // Округлая верхушка из нескольких постепенно сужающихся колец.
@@ -475,22 +419,15 @@ fn cactus_small_polygons(
             let relief0 = if i % 2 == 0 { 1.045 } else { 0.955 };
             let relief1 = if next % 2 == 0 { 1.045 } else { 0.955 };
 
-            let b0 =
-                c0 * (ring_r0 * relief0) + axis * ring_z0;
-            let b1 =
-                c1 * (ring_r0 * relief1) + axis * ring_z0;
+            let b0 = c0 * (ring_r0 * relief0) + axis * ring_z0;
+            let b1 = c1 * (ring_r0 * relief1) + axis * ring_z0;
 
-            let t0p =
-                c0 * (ring_r1 * relief0) + axis * ring_z1;
-            let t1p =
-                c1 * (ring_r1 * relief1) + axis * ring_z1;
+            let t0p = c0 * (ring_r1 * relief0) + axis * ring_z1;
+            let t1p = c1 * (ring_r1 * relief1) + axis * ring_z1;
 
             let mid = (c0 * relief0 + c1 * relief1) * 0.5;
 
-            polys.push(
-                Polygon::quad(b0, b1, t1p, t0p)
-                    .oriented(mid),
-            );
+            polys.push(Polygon::quad(b0, b1, t1p, t0p).oriented(mid));
         }
     }
 
@@ -506,15 +443,10 @@ fn cactus_small_polygons(
         let relief0 = if i % 2 == 0 { 1.045 } else { 0.955 };
         let relief1 = if next % 2 == 0 { 1.045 } else { 0.955 };
 
-        let p0 = center
-            + (u * a0.cos() + v * a0.sin()) * (r0 * relief0);
-        let p1 = center
-            + (u * a1.cos() + v * a1.sin()) * (r0 * relief1);
+        let p0 = center + (u * a0.cos() + v * a0.sin()) * (r0 * relief0);
+        let p1 = center + (u * a1.cos() + v * a1.sin()) * (r0 * relief1);
 
-        polys.push(
-            Polygon::triangle(center, p0, p1)
-                .oriented(-axis),
-        );
+        polys.push(Polygon::triangle(center, p0, p1).oriented(-axis));
     }
 
     polys
@@ -523,13 +455,7 @@ fn cactus_small_polygons(
 /// Ребристая поверхность кактуса:
 /// радиус чередуется между выступами и впадинами,
 /// образуя продольные рёбра.
-fn cactus_side_polygons(
-    r0: f32,
-    r1: f32,
-    height: f32,
-    sides: usize,
-    axis: Vec3,
-) -> Vec<Polygon> {
+fn cactus_side_polygons(r0: f32, r1: f32, height: f32, sides: usize, axis: Vec3) -> Vec<Polygon> {
     let (u, v) = basis(axis);
     let z0 = -height * 0.5;
     let z1 = height * 0.5;
@@ -564,10 +490,7 @@ fn cactus_side_polygons(
 
         let mid = (c0 * relief0 + c1 * relief1) * 0.5;
 
-        polys.push(
-            Polygon::quad(b0, b1, t1, t0)
-                .oriented(mid),
-        );
+        polys.push(Polygon::quad(b0, b1, t1, t0).oriented(mid));
     }
 
     // Крышки сегмента.
@@ -587,10 +510,8 @@ fn cactus_side_polygons(
             let relief0 = if i % 2 == 0 { 1.045 } else { 0.955 };
             let relief1 = if next % 2 == 0 { 1.045 } else { 0.955 };
 
-            let p0 =
-                center + (u * a0.cos() + v * a0.sin()) * (r * relief0);
-            let p1 =
-                center + (u * a1.cos() + v * a1.sin()) * (r * relief1);
+            let p0 = center + (u * a0.cos() + v * a0.sin()) * (r * relief0);
+            let p1 = center + (u * a1.cos() + v * a1.sin()) * (r * relief1);
 
             polys.push(Polygon::triangle(center, p0, p1).oriented(pref));
         }
@@ -602,13 +523,7 @@ fn cactus_side_polygons(
 /// Неровный древесный ствол юкки.
 /// Несколько колец по высоте создают естественный рельеф
 /// и следы от старых оснований листьев.
-fn yucca_trunk_polygons(
-    r0: f32,
-    r1: f32,
-    height: f32,
-    sides: usize,
-    axis: Vec3,
-) -> Vec<Polygon> {
+fn yucca_trunk_polygons(r0: f32, r1: f32, height: f32, sides: usize, axis: Vec3) -> Vec<Polygon> {
     let (u, v) = basis(axis);
 
     let sides = sides.max(10);
@@ -638,40 +553,25 @@ fn yucca_trunk_polygons(
             let c1 = u * a1.cos() + v * a1.sin();
 
             // Небольшая нерегулярность поверхности.
-            let relief00 =
-                1.0 + 0.045 * (a0 * 3.0 + ring as f32 * 1.7).sin();
-            let relief01 =
-                1.0 + 0.045 * (a1 * 3.0 + ring as f32 * 1.7).sin();
+            let relief00 = 1.0 + 0.045 * (a0 * 3.0 + ring as f32 * 1.7).sin();
+            let relief01 = 1.0 + 0.045 * (a1 * 3.0 + ring as f32 * 1.7).sin();
 
-            let relief10 =
-                1.0 + 0.045 * (a0 * 3.0 + (ring + 1) as f32 * 1.7).sin();
-            let relief11 =
-                1.0 + 0.045 * (a1 * 3.0 + (ring + 1) as f32 * 1.7).sin();
+            let relief10 = 1.0 + 0.045 * (a0 * 3.0 + (ring + 1) as f32 * 1.7).sin();
+            let relief11 = 1.0 + 0.045 * (a1 * 3.0 + (ring + 1) as f32 * 1.7).sin();
 
             // Верхняя часть ствола немного грубее:
             // имитация старых оснований листьев.
-            let upper_relief = if t1 > 0.55 {
-                1.015
-            } else {
-                1.0
-            };
+            let upper_relief = if t1 > 0.55 { 1.015 } else { 1.0 };
 
-            let b0 =
-                c0 * (base_r0 * relief00) + axis * z0;
-            let b1 =
-                c1 * (base_r0 * relief01) + axis * z0;
+            let b0 = c0 * (base_r0 * relief00) + axis * z0;
+            let b1 = c1 * (base_r0 * relief01) + axis * z0;
 
-            let t0p =
-                c0 * (base_r1 * relief10 * upper_relief) + axis * z1;
-            let t1p =
-                c1 * (base_r1 * relief11 * upper_relief) + axis * z1;
+            let t0p = c0 * (base_r1 * relief10 * upper_relief) + axis * z1;
+            let t1p = c1 * (base_r1 * relief11 * upper_relief) + axis * z1;
 
             let outward = (c0 + c1).normalize_or_zero();
 
-            polys.push(
-                Polygon::quad(b0, b1, t1p, t0p)
-                    .oriented(outward),
-            );
+            polys.push(Polygon::quad(b0, b1, t1p, t0p).oriented(outward));
         }
     }
 
@@ -684,29 +584,18 @@ fn yucca_trunk_polygons(
         let a0 = angle_step * i as f32;
         let a1 = angle_step * next as f32;
 
-        let p0 = bottom_center
-            + (u * a0.cos() + v * a0.sin()) * r0;
+        let p0 = bottom_center + (u * a0.cos() + v * a0.sin()) * r0;
 
-        let p1 = bottom_center
-            + (u * a1.cos() + v * a1.sin()) * r0;
+        let p1 = bottom_center + (u * a1.cos() + v * a1.sin()) * r0;
 
-        polys.push(
-            Polygon::triangle(bottom_center, p0, p1)
-                .oriented(-axis),
-        );
+        polys.push(Polygon::triangle(bottom_center, p0, p1).oriented(-axis));
     }
 
     polys
 }
 
 /// Массивный ствол дуба с расширенным комлем и лёгкой неровностью поверхности.
-fn oak_trunk_polygons(
-    r0: f32,
-    r1: f32,
-    height: f32,
-    sides: usize,
-    axis: Vec3,
-) -> Vec<Polygon> {
+fn oak_trunk_polygons(r0: f32, r1: f32, height: f32, sides: usize, axis: Vec3) -> Vec<Polygon> {
     let (u, v) = basis(axis);
 
     let sides = sides.max(12);
@@ -740,15 +629,11 @@ fn oak_trunk_polygons(
             let c1 = u * a1.cos() + v * a1.sin();
 
             // Небольшая нерегулярность делает ствол менее цилиндрическим.
-            let relief00 =
-                1.0 + 0.055 * (a0 * 3.0 + ring as f32 * 1.35).sin();
-            let relief01 =
-                1.0 + 0.055 * (a1 * 3.0 + ring as f32 * 1.35).sin();
+            let relief00 = 1.0 + 0.055 * (a0 * 3.0 + ring as f32 * 1.35).sin();
+            let relief01 = 1.0 + 0.055 * (a1 * 3.0 + ring as f32 * 1.35).sin();
 
-            let relief10 =
-                1.0 + 0.055 * (a0 * 3.0 + (ring + 1) as f32 * 1.35).sin();
-            let relief11 =
-                1.0 + 0.055 * (a1 * 3.0 + (ring + 1) as f32 * 1.35).sin();
+            let relief10 = 1.0 + 0.055 * (a0 * 3.0 + (ring + 1) as f32 * 1.35).sin();
+            let relief11 = 1.0 + 0.055 * (a1 * 3.0 + (ring + 1) as f32 * 1.35).sin();
 
             let b0 = c0 * (base_r0 * relief00) + axis * z0;
             let b1 = c1 * (base_r0 * relief01) + axis * z0;
@@ -758,10 +643,7 @@ fn oak_trunk_polygons(
 
             let outward = (c0 + c1).normalize_or_zero();
 
-            polys.push(
-                Polygon::quad(b0, b1, t1p, t0p)
-                    .oriented(outward),
-            );
+            polys.push(Polygon::quad(b0, b1, t1p, t0p).oriented(outward));
         }
     }
 
@@ -775,15 +657,10 @@ fn oak_trunk_polygons(
         let a0 = angle_step * i as f32;
         let a1 = angle_step * next as f32;
 
-        let p0 =
-            bottom_center + (u * a0.cos() + v * a0.sin()) * bottom_radius;
-        let p1 =
-            bottom_center + (u * a1.cos() + v * a1.sin()) * bottom_radius;
+        let p0 = bottom_center + (u * a0.cos() + v * a0.sin()) * bottom_radius;
+        let p1 = bottom_center + (u * a1.cos() + v * a1.sin()) * bottom_radius;
 
-        polys.push(
-            Polygon::triangle(bottom_center, p0, p1)
-                .oriented(-axis),
-        );
+        polys.push(Polygon::triangle(bottom_center, p0, p1).oriented(-axis));
     }
 
     polys
@@ -791,13 +668,7 @@ fn oak_trunk_polygons(
 
 /// Боковая поверхность И основания усечённого конуса вдоль оси `axis`,
 /// нижнее основание на `-height/2`, верхнее на `+height/2`. Нормали наружу.
-fn cone_side_polygons(
-    r0: f32,
-    r1: f32,
-    height: f32,
-    sides: usize,
-    axis: Vec3,
-) -> Vec<Polygon> {
+fn cone_side_polygons(r0: f32, r1: f32, height: f32, sides: usize, axis: Vec3) -> Vec<Polygon> {
     let (u, v) = basis(axis);
     let z0 = -height * 0.5;
     let z1 = height * 0.5;

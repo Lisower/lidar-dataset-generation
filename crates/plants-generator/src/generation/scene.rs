@@ -9,13 +9,13 @@
 use bevy::math::{Vec2, Vec3};
 use rand::RngExt;
 
-use generation_core::occupancy::Occupancy;
 use generation_core::Seed;
+use generation_core::occupancy::Occupancy;
 
 use super::config::{GenerationMode, PlantConfig, PlantType};
+use super::grass::PlacedTuft;
 use super::grass::generate_field;
 use super::grass::generate_tuft;
-use super::grass::PlacedTuft;
 use super::plant::Plant;
 
 /// Растение, расставленное в сцене.
@@ -82,9 +82,7 @@ impl PlantScene {
         if mode == GenerationMode::Multiple {
             let tufts = generate_field(config, seed);
             for t in &tufts {
-                self.extent = self
-                    .extent
-                    .max(t.position.length() + t.tuft.radius);
+                self.extent = self.extent.max(t.position.length() + t.tuft.radius);
                 self.max_height = self.max_height.max(t.tuft.height);
                 self.cloud_points += t.tuft.point_cloud.len();
             }
@@ -127,9 +125,7 @@ impl PlantScene {
         // Радиус разлёта должен пережить большие кроны: при маленьком spread
         // «не пересечься с центром» и «поместиться в spread» несовместимы, и
         // соседи перестают ставиться вовсе.
-        let spread = config
-            .spread_radius
-            .max(self.plants[0].plant.extent * 2.5);
+        let spread = config.spread_radius.max(self.plants[0].plant.extent * 2.5);
 
         // Зоны уже занятых мест (включая центр).
         let mut areas: Vec<Occupancy> = self
@@ -146,9 +142,7 @@ impl PlantScene {
             let occ_r = neighbor.extent * 0.9;
             for _attempt in 0..24 {
                 let angle = rng.random_range(0.0..std::f32::consts::TAU);
-                let dist = rng.random_range(
-                    self.plants[0].plant.extent * 1.05..=spread,
-                );
+                let dist = rng.random_range(self.plants[0].plant.extent * 1.05..=spread);
                 let position = Vec2::new(angle.cos() * dist, angle.sin() * dist);
 
                 let occ = Occupancy::circle(position, occ_r);

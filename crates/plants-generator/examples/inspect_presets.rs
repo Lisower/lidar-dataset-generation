@@ -7,9 +7,7 @@
 
 use std::path::PathBuf;
 
-use generation_core::{
-    load_preset_config, PresetStore, Seed,
-};
+use generation_core::{PresetStore, Seed, load_preset_config};
 use plants_generator::{GenerationMode, PlantConfig, PlantPreset, PlantScene, resolve};
 
 /// Корень каталога пресетов (workspace/presets).
@@ -45,7 +43,11 @@ fn main() {
             );
         }
         if scene.plants.is_empty() {
-            println!("{:<18} (трава/пучки, tufts={})", preset.label(), scene.tufts.len());
+            println!(
+                "{:<18} (трава/пучки, tufts={})",
+                preset.label(),
+                scene.tufts.len()
+            );
         }
     }
 

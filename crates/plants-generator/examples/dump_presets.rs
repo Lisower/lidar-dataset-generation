@@ -50,9 +50,7 @@ fn subgroup_of(preset: PlantPreset) -> Option<(&'static str, &'static str, &'sta
         PlantPreset::DeciduousTree | PlantPreset::Willow => {
             Some(("decidious", "decidious", "Лиственные"))
         }
-        PlantPreset::Palm | PlantPreset::PalmCoconuts => {
-            Some(("palms", "palms", "Пальмовые"))
-        }
+        PlantPreset::Palm | PlantPreset::PalmCoconuts => Some(("palms", "palms", "Пальмовые")),
         _ => None,
     }
 }

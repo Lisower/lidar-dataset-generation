@@ -6,7 +6,7 @@
 //! (здания, дерева, куска территории) была своя, но тоже детерминированная
 //! случайность, от родительского seed выводятся дочерние через [`Seed::child`].
 
-use rand::{rngs::StdRng, SeedableRng};
+use rand::{SeedableRng, rngs::StdRng};
 use serde::{Deserialize, Serialize};
 
 use bevy::prelude::Resource;
@@ -45,7 +45,9 @@ impl Seed {
     /// Нижние генераторы получают независимые потоки случайности.
     pub fn child(self, label: u64) -> Self {
         // SplitMix64: быстрый качественный хэш, не требует зависимостей.
-        let mut z = self.0.wrapping_add(label.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+        let mut z = self
+            .0
+            .wrapping_add(label.wrapping_mul(0x9E37_79B9_7F4A_7C15));
         z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
         z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
         Self(z ^ (z >> 31))

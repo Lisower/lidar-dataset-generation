@@ -12,7 +12,9 @@ use bevy::ecs::resource::Resource;
 use generation_core::Seed;
 
 /// Тип растения — определяет, как именно строится объект и его крона.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize,
+)]
 pub enum PlantType {
     /// Дерево: один заметный ствол и крона высоко над землёй.
     #[default]
@@ -39,7 +41,9 @@ impl PlantType {
 /// Обобщённый список пресетов, охватывающий деревья, кусты и траву: каждый
 /// пресет учитывает специфику своего типа (см. [`PlantPreset::plant_type`]),
 /// но разворачивается в одну и ту же [`PlantConfig`].
-#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Resource, Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize,
+)]
 pub enum PlantPreset {
     /// Лиственное дерево: массивная крона из листьев на концах веток.
     #[default]

@@ -111,9 +111,10 @@ impl Occupancy {
     /// Два квадрата (OBB) — через separating axis theorem.
     fn square_intersects_square(&self, other: &Self) -> bool {
         let (ha, hb) = match (self.shape, other.shape) {
-            (OccupancyShape::Square { half_extent: a }, OccupancyShape::Square { half_extent: b }) => {
-                (a, b)
-            }
+            (
+                OccupancyShape::Square { half_extent: a },
+                OccupancyShape::Square { half_extent: b },
+            ) => (a, b),
             _ => unreachable!(),
         };
         let (sin_a, cos_a) = self.rotation.sin_cos();

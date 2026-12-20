@@ -281,8 +281,7 @@ impl TerrainPresetData {
                 data.trees = if preset == Village { 16 } else { 10 };
                 data.buildings = if preset == Village { 9 } else { 14 };
                 data.building_id = "rectangular".into();
-                data.building_sources =
-                    ids(&["rectangular", "l-shaped", "annex", "cabin"]);
+                data.building_sources = ids(&["rectangular", "l-shaped", "annex", "cabin"]);
                 data.placement.settlement = if preset == Village {
                     Settlement::Village
                 } else {

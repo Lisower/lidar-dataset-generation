@@ -43,7 +43,14 @@ fn preset_rel(preset: LandscapePreset) -> String {
 
 /// Записать один пресет категории (в манифест добавляется `kind` — тег,
 /// по которому программы находят пресет независимо от имени папки).
-fn write_preset(category: &str, rel: &str, name: &str, description: &str, kind: &str, config: &str) {
+fn write_preset(
+    category: &str,
+    rel: &str,
+    name: &str,
+    description: &str,
+    kind: &str,
+    config: &str,
+) {
     let dir = presets_root().join(category).join(rel);
     fs::create_dir_all(&dir).expect("create preset dir");
     let manifest = format!(

@@ -176,7 +176,11 @@ impl Curve {
             let (a, b) = self.segment(i);
             let len = a.distance(b);
             if arc + len >= target - 1e-6 {
-                let f = if len > 1e-6 { ((target - arc) / len).clamp(0.0, 1.0) } else { 0.0 };
+                let f = if len > 1e-6 {
+                    ((target - arc) / len).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
                 return a + (b - a) * f;
             }
             arc += len;
@@ -201,7 +205,11 @@ impl Curve {
             let dir = b - a;
             if (arc + len >= target - 1e-6 && len > 1e-6) || i == self.segments() - 1 {
                 let n = dir.normalize_or_zero();
-                return if n.length_squared() > 1e-8 { n } else { Vec2::X };
+                return if n.length_squared() > 1e-8 {
+                    n
+                } else {
+                    Vec2::X
+                };
             }
             arc += len;
         }
@@ -238,11 +246,7 @@ impl Curve {
                 }
             }
         }
-        if inside {
-            -dist
-        } else {
-            dist
-        }
+        if inside { -dist } else { dist }
     }
 }
 
@@ -408,7 +412,14 @@ mod tests {
 
     #[test]
     fn warped_line_keeps_endpoints_roughly() {
-        let c = warped_line(Vec2::ZERO, Vec2::new(100.0, 0.0), 5.0, 2.0, 64, Seed::new(7));
+        let c = warped_line(
+            Vec2::ZERO,
+            Vec2::new(100.0, 0.0),
+            5.0,
+            2.0,
+            64,
+            Seed::new(7),
+        );
         assert!(c.points.len() == 65);
         assert!(c.length > 100.0);
     }
@@ -425,7 +436,11 @@ mod tests {
         );
         // Непрерывная плавная кривая с заметными изгибами.
         assert!(c.points.len() >= 100, "{}", c.points.len());
-        assert!(c.length > 100.5, "кривая должна быть длиннее прямой: {}", c.length);
+        assert!(
+            c.length > 100.5,
+            "кривая должна быть длиннее прямой: {}",
+            c.length
+        );
         // Крайние точки совпадают с концами пути.
         assert_eq!(c.points[0], Vec2::new(-50.0, 0.0));
         assert_eq!(*c.points.last().unwrap(), Vec2::new(50.0, 0.0));

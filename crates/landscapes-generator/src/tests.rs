@@ -98,10 +98,10 @@ fn no_ground_points_under_water() {
         let half = landscape.heightfield.size_m * 0.5;
         let tol = landscape.config.point_jitter + 1e-2;
         for pt in &landscape.ground_cloud.points {
-            let i = ((((pt.position.x + half) / step).round() as isize)
-                .clamp(0, n as isize - 1)) as usize;
-            let j = ((((pt.position.y + half) / step).round() as isize)
-                .clamp(0, n as isize - 1)) as usize;
+            let i = ((((pt.position.x + half) / step).round() as isize).clamp(0, n as isize - 1))
+                as usize;
+            let j = ((((pt.position.y + half) / step).round() as isize).clamp(0, n as isize - 1))
+                as usize;
             if let Some(w) = landscape.water.levels[j * n + i] {
                 assert!(
                     pt.position.z >= w - tol,

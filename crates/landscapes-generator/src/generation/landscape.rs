@@ -370,7 +370,14 @@ pub fn channel_falls_curtains(config: &LandscapeConfig) -> Vec<FallsCurtain> {
             let flow = channel.curve.tangent_at(t);
             let n = Vec2::new(-flow.y, flow.x);
             let hw = channel.width_at(t);
-            out.push(FallsCurtain { p, n, flow, hw, lo, hi });
+            out.push(FallsCurtain {
+                p,
+                n,
+                flow,
+                hw,
+                lo,
+                hi,
+            });
         }
     }
     out
@@ -542,8 +549,19 @@ mod tests {
     #[test]
     fn waterfall_points_cover_the_last_grid_column() {
         let mut cloud = PointCloud::new(PointClass::Water);
-        add_waterfall_walls(&mut cloud, &[Some(2.0), Some(2.0), Some(0.0), Some(0.0)], 2, 2, 0.5);
-        assert!(cloud.points.iter().any(|p| p.position.x == 0.25 && p.position.z > 0.0 && p.position.z < 2.0));
+        add_waterfall_walls(
+            &mut cloud,
+            &[Some(2.0), Some(2.0), Some(0.0), Some(0.0)],
+            2,
+            2,
+            0.5,
+        );
+        assert!(
+            cloud
+                .points
+                .iter()
+                .any(|p| p.position.x == 0.25 && p.position.z > 0.0 && p.position.z < 2.0)
+        );
     }
 
     #[test]
@@ -571,12 +589,10 @@ mod tests {
             // воды. Точки береговых стенок над урезом (в подводном столбце,
             // но выше воды) допустимы.
             for pt in &land.ground_cloud.points {
-                let i =
-                    ((((pt.position.x + half) / step).round() as isize).clamp(0, n as isize - 1))
-                        as usize;
-                let j =
-                    ((((pt.position.y + half) / step).round() as isize).clamp(0, n as isize - 1))
-                        as usize;
+                let i = ((((pt.position.x + half) / step).round() as isize)
+                    .clamp(0, n as isize - 1)) as usize;
+                let j = ((((pt.position.y + half) / step).round() as isize)
+                    .clamp(0, n as isize - 1)) as usize;
                 if let Some(w) = land.water.levels[j * n + i] {
                     assert!(
                         pt.position.z >= w - tol,
@@ -701,7 +717,11 @@ mod tests {
                 assert!(c.hw > 0.0 && c.n.length_squared() > 0.5, "геометрия: {c:?}");
             }
         }
-        for preset in [LandscapePreset::River, LandscapePreset::Gorge, LandscapePreset::SlopingRiver] {
+        for preset in [
+            LandscapePreset::River,
+            LandscapePreset::Gorge,
+            LandscapePreset::SlopingRiver,
+        ] {
             let land = generate(&resolve(preset, Seed::new(3)));
             assert!(
                 land.water_walls.is_empty(),

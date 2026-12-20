@@ -18,13 +18,7 @@ pub fn to_xyz(cloud: &PointCloud) -> String {
     for point in &cloud.points {
         let p = &point.position;
         // `{}` для f32 печатает кратчайшее точное представление.
-        out.push_str(&format!(
-            "{} {} {} {}\n",
-            point.class.code(),
-            p.x,
-            p.y,
-            p.z
-        ));
+        out.push_str(&format!("{} {} {} {}\n", point.class.code(), p.x, p.y, p.z));
     }
     out
 }

@@ -30,10 +30,10 @@ pub mod preset;
 pub mod profile;
 
 pub use config::{BasePlane, LandscapeConfig, Longitudinal, TerrainNoise};
-pub use curve::{warped_contour, winding_path, Curve, Nearest};
+pub use curve::{Curve, Nearest, warped_contour, winding_path};
 pub use features::{BowlFeature, ChannelFeature, StepFeature, TerrainFeature};
 pub use landscape::{
-    channel_falls_curtains, falls_clear_offset, FallsCurtain, Heightfield, Landscape, WaterField,
+    FallsCurtain, Heightfield, Landscape, WaterField, channel_falls_curtains, falls_clear_offset,
 };
 pub use noise::NoiseSampler;
 pub use preset::{LandscapePreset, resolve};

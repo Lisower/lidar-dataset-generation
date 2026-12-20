@@ -76,13 +76,8 @@ impl Polygon {
     /// Разбить на треугольники («веер» от первой вершины) — допустимо для
     /// выпуклых планарных многоугольников, которых у нас все.
     pub fn triangulate(&self) -> impl Iterator<Item = Vec3> + '_ {
-        (1..self.points.len() - 1).flat_map(move |i| {
-            [
-                self.points[0],
-                self.points[i],
-                self.points[i + 1],
-            ]
-        })
+        (1..self.points.len() - 1)
+            .flat_map(move |i| [self.points[0], self.points[i], self.points[i + 1]])
     }
 }
 
@@ -90,9 +85,7 @@ impl Polygon {
 pub fn perimeter(polygon: &Polygon) -> f32 {
     let pts = polygon.points();
     let n = pts.len();
-    (0..n)
-        .map(|i| pts[i].distance(pts[(i + 1) % n]))
-        .sum()
+    (0..n).map(|i| pts[i].distance(pts[(i + 1) % n])).sum()
 }
 
 /// Грани прямоугольного параллелепипеда (6 шт.), центр в начале координат.
@@ -103,22 +96,50 @@ pub fn box_polygons(size: Vec3) -> Vec<Polygon> {
     // Шесть граней, каждая задана четырьмя углами; нормали наружу.
     let faces = [
         // +Z (верх)
-        vec![c(Vec3::new(1.0, 1.0, 1.0)), c(Vec3::new(1.0, -1.0, 1.0)), c(Vec3::new(-1.0, -1.0, 1.0)), c(Vec3::new(-1.0, 1.0, 1.0))],
+        vec![
+            c(Vec3::new(1.0, 1.0, 1.0)),
+            c(Vec3::new(1.0, -1.0, 1.0)),
+            c(Vec3::new(-1.0, -1.0, 1.0)),
+            c(Vec3::new(-1.0, 1.0, 1.0)),
+        ],
         // -Z (низ)
-        vec![c(Vec3::new(1.0, 1.0, -1.0)), c(Vec3::new(-1.0, 1.0, -1.0)), c(Vec3::new(-1.0, -1.0, -1.0)), c(Vec3::new(1.0, -1.0, -1.0))],
+        vec![
+            c(Vec3::new(1.0, 1.0, -1.0)),
+            c(Vec3::new(-1.0, 1.0, -1.0)),
+            c(Vec3::new(-1.0, -1.0, -1.0)),
+            c(Vec3::new(1.0, -1.0, -1.0)),
+        ],
         // +X
-        vec![c(Vec3::new(1.0, 1.0, 1.0)), c(Vec3::new(1.0, 1.0, -1.0)), c(Vec3::new(1.0, -1.0, -1.0)), c(Vec3::new(1.0, -1.0, 1.0))],
+        vec![
+            c(Vec3::new(1.0, 1.0, 1.0)),
+            c(Vec3::new(1.0, 1.0, -1.0)),
+            c(Vec3::new(1.0, -1.0, -1.0)),
+            c(Vec3::new(1.0, -1.0, 1.0)),
+        ],
         // -X
-        vec![c(Vec3::new(-1.0, 1.0, 1.0)), c(Vec3::new(-1.0, -1.0, 1.0)), c(Vec3::new(-1.0, -1.0, -1.0)), c(Vec3::new(-1.0, 1.0, -1.0))],
+        vec![
+            c(Vec3::new(-1.0, 1.0, 1.0)),
+            c(Vec3::new(-1.0, -1.0, 1.0)),
+            c(Vec3::new(-1.0, -1.0, -1.0)),
+            c(Vec3::new(-1.0, 1.0, -1.0)),
+        ],
         // +Y
-        vec![c(Vec3::new(-1.0, 1.0, 1.0)), c(Vec3::new(1.0, 1.0, 1.0)), c(Vec3::new(1.0, 1.0, -1.0)), c(Vec3::new(-1.0, 1.0, -1.0))],
+        vec![
+            c(Vec3::new(-1.0, 1.0, 1.0)),
+            c(Vec3::new(1.0, 1.0, 1.0)),
+            c(Vec3::new(1.0, 1.0, -1.0)),
+            c(Vec3::new(-1.0, 1.0, -1.0)),
+        ],
         // -Y
-        vec![c(Vec3::new(1.0, -1.0, 1.0)), c(Vec3::new(-1.0, -1.0, 1.0)), c(Vec3::new(-1.0, -1.0, -1.0)), c(Vec3::new(1.0, -1.0, -1.0))],
+        vec![
+            c(Vec3::new(1.0, -1.0, 1.0)),
+            c(Vec3::new(-1.0, -1.0, 1.0)),
+            c(Vec3::new(-1.0, -1.0, -1.0)),
+            c(Vec3::new(1.0, -1.0, -1.0)),
+        ],
     ];
 
-    let pref = [
-        Vec3::Z, -Vec3::Z, Vec3::X, -Vec3::X, Vec3::Y, -Vec3::Y,
-    ];
+    let pref = [Vec3::Z, -Vec3::Z, Vec3::X, -Vec3::X, Vec3::Y, -Vec3::Y];
 
     faces
         .iter()
@@ -188,10 +209,7 @@ pub fn cone_polygons(
     }
 
     // Основания (веером от центра) — покрытие круга треугольниками.
-    for (z, r, pref) in [
-        (z0, radius_bottom, -normal),
-        (z1, radius_top, normal),
-    ] {
+    for (z, r, pref) in [(z0, radius_bottom, -normal), (z1, radius_top, normal)] {
         if r <= 0.0 {
             continue;
         }

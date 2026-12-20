@@ -557,6 +557,10 @@ fn house_candidate(
         .min_by(|a, b| a.distance(xy).total_cmp(&b.distance(xy)))
         .unwrap();
     let toward = (nearest.nearest(xy) - xy).normalize_or_zero();
-    let toward = if toward == Vec2::ZERO { -normal } else { toward };
+    let toward = if toward == Vec2::ZERO {
+        -normal
+    } else {
+        toward
+    };
     (xy, toward.y.atan2(toward.x) + FRAC_PI_2)
 }

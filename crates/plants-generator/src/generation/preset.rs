@@ -10,9 +10,7 @@ use rand::RngExt;
 use rand::rngs::StdRng;
 use std::path::PathBuf;
 
-use generation_core::{
-    PRESETS_DIR, Seed, load_preset_config, resolve_cross_category,
-};
+use generation_core::{PRESETS_DIR, Seed, load_preset_config, resolve_cross_category};
 
 use super::config::{
     BranchGen, BranchLevels, FoliageConfig, FoliagePlacement, FoliageStyle, GrassConfig,
@@ -87,7 +85,7 @@ pub fn resolve(preset: PlantPreset, seed: Seed) -> PlantConfig {
             | PlantPreset::Willow
             | PlantPreset::Palm
             | PlantPreset::PalmCoconuts
-            | PlantPreset::CactusLarge 
+            | PlantPreset::CactusLarge
             | PlantPreset::CactusSmall
             | PlantPreset::Yucca
             | PlantPreset::Agave
@@ -103,14 +101,14 @@ pub fn resolve(preset: PlantPreset, seed: Seed) -> PlantConfig {
     }
 
     let mut cfg = match preset {
-        PlantPreset::DeciduousTree 
-        | PlantPreset::Spruce 
+        PlantPreset::DeciduousTree
+        | PlantPreset::Spruce
         | PlantPreset::Fir
         | PlantPreset::Pine
         | PlantPreset::Willow
         | PlantPreset::Palm
         | PlantPreset::PalmCoconuts
-        | PlantPreset::CactusLarge 
+        | PlantPreset::CactusLarge
         | PlantPreset::CactusSmall
         | PlantPreset::Yucca
         | PlantPreset::Agave
@@ -227,9 +225,9 @@ fn branching_level(
     sides: usize,
 ) -> Vec<BranchGen> {
     let horiz = [
-        (-span, span),                 // продолжает азимут родителя
+        (-span, span),                    // продолжает азимут родителя
         (-(turn + span), -(turn - span)), // поворот на −`turn`
-        (turn - span, turn + span),    // поворот на +`turn`
+        (turn - span, turn + span),       // поворот на +`turn`
     ];
     (0..3)
         .map(|j| BranchGen {
@@ -268,7 +266,11 @@ fn bush() -> PlantConfig {
 
     // Уровень 0 — основные побеги от земли.
     branches.push(radial_level(
-        0, 8, 10.0, 22.5, 17.5,
+        0,
+        8,
+        10.0,
+        22.5,
+        17.5,
         (0.3, 0.4),
         (0.03, 0.04),
         (0.97, 0.99),
@@ -456,7 +458,11 @@ fn jitter(cfg: &mut PlantConfig, preset: PlantPreset, rng: &mut StdRng) {
             // Для уровня 0 радиусы абсолютные — дрожим аккуратно, чтобы ствол
             // не стал ни слишком толстым, ни совсем тонким. Общий множитель
             // сохраняет порядок min <= max.
-            let rk = if b.level == 0 { j(rng, 0.9, 1.1) as f32 } else { j(rng, 0.85, 1.2) as f32 };
+            let rk = if b.level == 0 {
+                j(rng, 0.9, 1.1) as f32
+            } else {
+                j(rng, 0.85, 1.2) as f32
+            };
             b.radius_min *= rk;
             b.radius_max *= rk;
 
@@ -520,7 +526,10 @@ mod tests {
         // У дерева ствол заметно толще кустового стволика.
         let tree_trunk = tree.branches[0][0].radius_max;
         let bush_trunk = bush.branches[0][0].radius_max;
-        assert!(tree_trunk > bush_trunk * 5.0, "ствол дерева {tree_trunk} vs куста {bush_trunk}");
+        assert!(
+            tree_trunk > bush_trunk * 5.0,
+            "ствол дерева {tree_trunk} vs куста {bush_trunk}"
+        );
     }
 
     #[test]

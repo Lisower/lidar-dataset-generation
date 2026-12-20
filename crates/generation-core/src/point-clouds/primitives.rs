@@ -5,10 +5,10 @@
 //! Поверхности могут быть ориентированы в пространстве произвольно.
 
 use bevy::math::{Mat4, Quat, Vec3};
-use rand::{rngs::StdRng, RngExt};
+use rand::{RngExt, rngs::StdRng};
 
-use crate::seeds::Seed;
 use crate::geometry::Polygon;
+use crate::seeds::Seed;
 
 /// Шаг сетки, меньше которого считаем поверхность вырожденной (нет точек).
 const EPS: f32 = 1e-4;
@@ -201,7 +201,11 @@ pub fn sample_rectangle(
     noise: GridNoise,
     seed: Seed,
 ) -> Vec<Vec3> {
-    let mut pts = oriented(&rectangle_points(length, width, step), translation, rotation);
+    let mut pts = oriented(
+        &rectangle_points(length, width, step),
+        translation,
+        rotation,
+    );
     apply_noise(&mut pts, noise, seed);
     pts
 }

@@ -24,16 +24,16 @@
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 
-use bevy::prelude::*;
 use bevy::picking::hover::Hovered;
+use bevy::prelude::*;
 use bevy::scene::EntityScene;
 use bevy::text::FontSourceTemplate;
 use bevy::ui_widgets::{
     Activate, Button, ControlOrientation, ScrollArea, Scrollbar, ScrollbarThumb,
 };
+use generation_core::UiModalOpen;
 use generation_core::general::RegenerationRequest;
 use generation_core::presets::{PresetGroup, PresetMeta, PresetStore};
-use generation_core::UiModalOpen;
 
 use crate::ui_window::{
     ACCENT_COLOR, FONT_PATH, GROUP_COLOR, MUTED_COLOR, PANEL_BORDER, PARTIAL_COLOR, ROW_COLOR,
@@ -127,8 +127,7 @@ fn preset_window_key(
     mut ui: ResMut<UiModalOpen>,
     mut state: ResMut<PresetWindowState>,
 ) {
-    let control =
-        keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
+    let control = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
     if control && keys.just_pressed(KeyCode::KeyS) {
         ui.0 = !ui.0;
         if ui.0 {
@@ -336,10 +335,7 @@ fn group_state(store: &PresetStore, group: &PresetGroup) -> RowState {
     if members.is_empty() {
         return RowState::None;
     }
-    let selected = members
-        .iter()
-        .filter(|p| store.is_selected(&p.id))
-        .count();
+    let selected = members.iter().filter(|p| store.is_selected(&p.id)).count();
     if selected == 0 {
         RowState::None
     } else if selected == members.len() {
@@ -371,11 +367,7 @@ fn row_scene(
     let bg = if is_group { GROUP_COLOR } else { ROW_COLOR };
     // Стрелка сворачивания у групп: «развёрнуто» / «свёрнуто».
     let arrow = if is_group {
-        if expanded {
-            "▾ "
-        } else {
-            "▸ "
-        }
+        if expanded { "▾ " } else { "▸ " }
     } else {
         ""
     };

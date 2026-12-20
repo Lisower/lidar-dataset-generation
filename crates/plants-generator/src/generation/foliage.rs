@@ -14,9 +14,9 @@ use rand::rngs::StdRng;
 use generation_core::geometry::Polygon;
 
 use super::config::{FoliageConfig, FoliagePlacement, PlantConfig, PlantPreset};
-use super::skeleton::is_terminal;
 use super::skeleton::PlantSkeleton;
 use super::skeleton::SkeletonSegment;
+use super::skeleton::is_terminal;
 
 /// Результат построения кроны.
 #[derive(Debug, Clone, Default)]
@@ -211,10 +211,7 @@ fn build_oak_leaves(
 ///
 /// Иглы располагаются вдоль ветвей, а не только на их концах.
 /// Это создаёт плотную хвойную крону по всей длине еловых лап.
-fn build_spruce_needles(
-    skeleton: &PlantSkeleton,
-    config: &PlantConfig,
-) -> Foliage {
+fn build_spruce_needles(skeleton: &PlantSkeleton, config: &PlantConfig) -> Foliage {
     let mut rng = config.seed.with_label("spruce_needles").rng();
     //let cfg = &config.foliage;
 
@@ -240,76 +237,51 @@ fn build_spruce_needles(
         let dir = branch.normalize();
 
         // Чем длиннее сегмент, тем больше точек с хвоей.
-        let anchors =
-            ((length / 0.12).ceil() as usize).clamp(4, 30);
+        let anchors = ((length / 0.12).ceil() as usize).clamp(4, 30);
 
         for anchor_index in 0..anchors {
-            let t =
-                (anchor_index as f32 + 0.5) / anchors as f32;
+            let t = (anchor_index as f32 + 0.5) / anchors as f32;
 
             let center = from.position + branch * t;
 
             // Несколько игл вокруг каждой точки ветви.
             for needle_index in 0..10 {
-                let angle =
-                    needle_index as f32
-                        * std::f32::consts::TAU
-                        / 10.0
-                        + rng.random_range(-0.25..=0.25);
+                let angle = needle_index as f32 * std::f32::consts::TAU / 10.0
+                    + rng.random_range(-0.25..=0.25);
 
                 let up = Vec3::Z;
                 let side0 = dir.cross(up).normalize_or_zero();
 
-                let side0 = if side0 == Vec3::ZERO {
-                    Vec3::X
-                } else {
-                    side0
-                };
+                let side0 = if side0 == Vec3::ZERO { Vec3::X } else { side0 };
 
-                let pitch =
-                    dir.cross(side0).normalize_or_zero();
+                let pitch = dir.cross(side0).normalize_or_zero();
 
-                let radial =
-                    side0 * angle.cos()
-                        + pitch * angle.sin();
+                let radial = side0 * angle.cos() + pitch * angle.sin();
 
                 // Игла немного направлена наружу и вперёд.
-                let needle_dir =
-                    (radial * 0.85 + dir * 0.25)
-                        .normalize_or_zero();
+                let needle_dir = (radial * 0.85 + dir * 0.25).normalize_or_zero();
 
-                let needle_length =
-                    rng.random_range(0.14..=0.20);
+                let needle_length = rng.random_range(0.14..=0.20);
 
                 let needle_width = 0.028;
 
                 // Немного отодвигаем иглу от центральной оси ветки.
                 // Так хвоя образует объём вокруг еловой лапы,
                 // а коричневая ветка меньше просматривается.
-                let foliage_radius =
-                    rng.random_range(0.015..=0.045);
+                let foliage_radius = rng.random_range(0.015..=0.045);
 
-                let needle_center =
-                    center + radial * foliage_radius;
+                let needle_center = center + radial * foliage_radius;
 
-                let tip =
-                    needle_center + needle_dir * needle_length;
+                let tip = needle_center + needle_dir * needle_length;
 
                 let c0 = tip;
-                let c1 =
-                    needle_center + side0 * needle_width;
-                let c2 =
-                    needle_center
-                        - needle_dir * needle_length * 0.15;
-                let c3 =
-                    needle_center - side0 * needle_width;
+                let c1 = needle_center + side0 * needle_width;
+                let c2 = needle_center - needle_dir * needle_length * 0.15;
+                let c3 = needle_center - side0 * needle_width;
 
-                let [c0, c1, c2, c3] =
-                    on_ground([c0, c1, c2, c3]);
+                let [c0, c1, c2, c3] = on_ground([c0, c1, c2, c3]);
 
-                foliage.faces.push(Polygon::quad(
-                    c0, c1, c2, c3,
-                ));
+                foliage.faces.push(Polygon::quad(c0, c1, c2, c3));
 
                 foliage.cloud.push(c0);
                 foliage.cloud.push(needle_center);
@@ -326,10 +298,7 @@ fn build_spruce_needles(
 ///
 /// Короткие густые иглы располагаются по всей длине ветвей,
 /// формируя плотную объёмную крону и скрывая большую часть скелета.
-fn build_juniper_needles(
-    skeleton: &PlantSkeleton,
-    config: &PlantConfig,
-) -> Foliage {
+fn build_juniper_needles(skeleton: &PlantSkeleton, config: &PlantConfig) -> Foliage {
     let mut rng = config.seed.with_label("juniper_needles").rng();
     let mut foliage = Foliage::default();
 
@@ -351,8 +320,7 @@ fn build_juniper_needles(
         let anchors = ((length / 0.035).ceil() as usize).clamp(4, 40);
 
         for anchor_index in 0..anchors {
-            let t =
-                (anchor_index as f32 + 0.5) / anchors as f32;
+            let t = (anchor_index as f32 + 0.5) / anchors as f32;
 
             let center = from.position + branch * t;
 
@@ -360,66 +328,42 @@ fn build_juniper_needles(
             let up = Vec3::Z;
             let side0 = dir.cross(up).normalize_or_zero();
 
-            let side0 = if side0 == Vec3::ZERO {
-                Vec3::X
-            } else {
-                side0
-            };
+            let side0 = if side0 == Vec3::ZERO { Vec3::X } else { side0 };
 
-            let pitch =
-                dir.cross(side0).normalize_or_zero();
+            let pitch = dir.cross(side0).normalize_or_zero();
 
             // Несколько коротких игл вокруг каждой точки ветви.
             for needle_index in 0..8 {
-                let angle =
-                    needle_index as f32
-                        * std::f32::consts::TAU
-                        / 8.0
-                        + rng.random_range(-0.30_f32..=0.30_f32);
+                let angle = needle_index as f32 * std::f32::consts::TAU / 8.0
+                    + rng.random_range(-0.30_f32..=0.30_f32);
 
-                let radial =
-                    side0 * angle.cos()
-                        + pitch * angle.sin();
+                let radial = side0 * angle.cos() + pitch * angle.sin();
 
                 // Игла смотрит преимущественно наружу,
                 // но немного направлена вдоль самой ветви.
-                let needle_dir =
-                    (radial * 0.90 + dir * 0.20)
-                        .normalize_or_zero();
+                let needle_dir = (radial * 0.90 + dir * 0.20).normalize_or_zero();
 
                 // Короткая мелкая хвоя можжевельника.
-                let needle_length =
-                    rng.random_range(0.07_f32..=0.11_f32);
+                let needle_length = rng.random_range(0.07_f32..=0.11_f32);
 
-                let needle_width =
-                    rng.random_range(0.012_f32..=0.020_f32);
+                let needle_width = rng.random_range(0.012_f32..=0.020_f32);
 
                 // Немного отодвигаем хвою от оси ветки,
                 // чтобы зелень образовывала объёмный слой.
-                let foliage_radius =
-                    rng.random_range(0.015_f32..=0.045_f32);
+                let foliage_radius = rng.random_range(0.015_f32..=0.045_f32);
 
-                let needle_center =
-                    center + radial * foliage_radius;
+                let needle_center = center + radial * foliage_radius;
 
-                let tip =
-                    needle_center + needle_dir * needle_length;
+                let tip = needle_center + needle_dir * needle_length;
 
                 let c0 = tip;
-                let c1 =
-                    needle_center + side0 * needle_width;
-                let c2 =
-                    needle_center
-                        - needle_dir * needle_length * 0.18;
-                let c3 =
-                    needle_center - side0 * needle_width;
+                let c1 = needle_center + side0 * needle_width;
+                let c2 = needle_center - needle_dir * needle_length * 0.18;
+                let c3 = needle_center - side0 * needle_width;
 
-                let [c0, c1, c2, c3] =
-                    on_ground([c0, c1, c2, c3]);
+                let [c0, c1, c2, c3] = on_ground([c0, c1, c2, c3]);
 
-                foliage.faces.push(Polygon::quad(
-                    c0, c1, c2, c3,
-                ));
+                foliage.faces.push(Polygon::quad(c0, c1, c2, c3));
 
                 // Две точки на каждую иглу дают достаточно плотное
                 // облако без чрезмерного увеличения его размера.

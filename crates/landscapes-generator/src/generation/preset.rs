@@ -337,9 +337,7 @@ fn multi_level(seed: Seed) -> LandscapeConfig {
     // Разные высоты уступов; направление подъёма — вверх или вниз.
     let dir = if rng.random::<bool>() { 1.0 } else { -1.0 };
     // Случайные позиции линий (по «вдоль»-координате).
-    let mut positions: Vec<f32> = (0..levels)
-        .map(|_| range(&mut rng, -42.0, 42.0))
-        .collect();
+    let mut positions: Vec<f32> = (0..levels).map(|_| range(&mut rng, -42.0, 42.0)).collect();
     positions.sort_by(|a, b| a.partial_cmp(b).unwrap());
 
     let mut features = Vec::with_capacity(levels);
@@ -561,7 +559,11 @@ fn sloping_river(seed: Seed) -> LandscapeConfig {
     let g = range(&mut rng, 0.16, 0.24);
     let use_x = rng.random::<bool>();
     let sign = if rng.random::<bool>() { 1.0 } else { -1.0 };
-    let (gx, gy) = if use_x { (g * sign, 0.0) } else { (0.0, g * sign) };
+    let (gx, gy) = if use_x {
+        (g * sign, 0.0)
+    } else {
+        (0.0, g * sign)
+    };
     let half = 50.0;
     let base = BasePlane { z0: 16.0, gx, gy };
     // Исток — на высоком краю, устье — на низком (вдоль оси наклона).
@@ -607,7 +609,12 @@ fn sloping_river(seed: Seed) -> LandscapeConfig {
         seed,
         base,
         features: vec![channel],
-        noise: rocky(LandscapePreset::SlopingRiver, seed, (0.5, 1.2), (0.07, 0.14)),
+        noise: rocky(
+            LandscapePreset::SlopingRiver,
+            seed,
+            (0.5, 1.2),
+            (0.07, 0.14),
+        ),
         ..default_config()
     }
 }
@@ -621,13 +628,17 @@ fn waterfalls(seed: Seed) -> LandscapeConfig {
     let w_top = range(&mut rng, 6.5, 9.5).min(base_h - 0.5);
     let drop1 = range(&mut rng, 6.0, 9.0);
     let second = rng.random::<f32>() < 0.7;
-    let drop2 = if second { range(&mut rng, 2.0, 4.0) } else { 0.0 };
+    let drop2 = if second {
+        range(&mut rng, 2.0, 4.0)
+    } else {
+        0.0
+    };
 
     // Узлы продольного профиля: плато → обрыв → бассейн → (обрыв) → спуск.
     let mut nodes: Vec<Vec2> = vec![
         Vec2::new(0.00, w_top),
         Vec2::new(0.34, w_top - 1.0),
-        Vec2::new(0.42, w_top - 1.0), // край уступа
+        Vec2::new(0.42, w_top - 1.0),           // край уступа
         Vec2::new(0.4201, w_top - 1.0 - drop1), // вертикальный обрыв
         Vec2::new(0.55, w_top - 1.0 - drop1),
     ];
@@ -846,7 +857,10 @@ mod tests {
                 }
                 for t in [0.42, 0.62] {
                     let p = channel.curve.point_at(t);
-                    assert!(p.abs().max_element() < 50.0, "{preset:?}, seed {seed}: каскад вне карты");
+                    assert!(
+                        p.abs().max_element() < 50.0,
+                        "{preset:?}, seed {seed}: каскад вне карты"
+                    );
                 }
                 for p in [
                     channel.curve.points[0],

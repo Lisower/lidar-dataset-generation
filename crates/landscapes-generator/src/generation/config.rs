@@ -25,7 +25,11 @@ pub struct BasePlane {
 impl BasePlane {
     /// Плоскость без наклона.
     pub const fn flat(z0: f32) -> Self {
-        Self { z0, gx: 0.0, gy: 0.0 }
+        Self {
+            z0,
+            gx: 0.0,
+            gy: 0.0,
+        }
     }
 
     /// Высота плоскости в точке `p`.
