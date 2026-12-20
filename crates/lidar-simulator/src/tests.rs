@@ -148,6 +148,45 @@ fn trajectory_accumulates_union_without_duplicate_source_points() {
 }
 
 #[test]
+fn explicit_pose_trajectory_uses_config_and_is_reproducible() {
+    let scene = ScanScene::new(cloud(&[Vec3::Z, Vec3::NEG_Z]), wall(0.0));
+    let poses = [
+        ScannerPose::looking_at(Vec3::new(0.0, 0.0, 5.0), Vec3::ZERO),
+        ScannerPose::looking_at(Vec3::new(0.0, 0.0, -5.0), Vec3::ZERO),
+    ];
+    let cfg = ScannerConfig {
+        noise_probability: 1.0,
+        noise_extent: 0.05,
+        ..config()
+    };
+    let a = scene.scan_trajectory(&poses, &cfg, Seed(42)).unwrap();
+    let b = scene.scan_trajectory(&poses, &cfg, Seed(42)).unwrap();
+    assert_eq!(a.cloud, b.cloud);
+    assert_eq!(a.frames, 2);
+    assert_eq!(a.seen, vec![true, true]);
+    assert_eq!(a.cloud.len(), 4);
+    assert_eq!(
+        a.cloud
+            .points
+            .iter()
+            .filter(|point| point.class == PointClass::LowNoise)
+            .count(),
+        2
+    );
+    assert!(
+        a.cloud
+            .points
+            .iter()
+            .all(|point| point.position.is_finite())
+    );
+    let bad = ScannerConfig {
+        sample_step: 0.0,
+        ..cfg
+    };
+    assert!(scene.scan_trajectory(&poses, &bad, Seed(42)).is_err());
+}
+
+#[test]
 fn bvh_keeps_nearest_blockers_and_allows_rays_outside_bounds() {
     let mut triangles = vec![];
     for i in 0..20 {
@@ -519,10 +558,21 @@ fn all_generator_categories_scan_and_export_shared_xyz() {
             .join(format!("{}.xyz", id.replace('/', "-")));
         demo::export_scan(&frame.cloud, &path).unwrap();
         let output = std::fs::read_to_string(&path).unwrap();
-        assert_eq!(
-            output,
-            generation_core::point_clouds::export::to_xyz(&frame.cloud)
-        );
+        let expected: String = frame
+            .cloud
+            .points
+            .iter()
+            .map(|point| {
+                format!(
+                    "{} {} {} {}\n",
+                    point.class.code(),
+                    point.position.x,
+                    point.position.z,
+                    point.position.y
+                )
+            })
+            .collect();
+        assert_eq!(output, expected);
         assert_eq!(
             output.lines().filter(|s| s.starts_with("7 ")).count(),
             frame.source_indices.len()
@@ -543,6 +593,116 @@ fn assets_dir_points_at_buildings_fonts() {
         "{}",
         dir.display()
     );
+}
+
+#[test]
+fn ray_materials_gaps_and_multipath() {
+    let surfaces = |z, class| wall(z).into_iter().map(move |v| Surface::new(v, class));
+    let scene = ScanScene::from_surfaces(
+        default(),
+        surfaces(1., PointClass::Vegetation)
+            .map(|mut s| {
+                s.foliage = true;
+                s
+            })
+            .chain(surfaces(0., PointClass::Ground))
+            .collect(),
+    );
+    let beam = Sampling {
+        rays: true,
+        ray_budget: 1,
+        transmission: 0.,
+        ..default()
+    };
+    let shot = |mode| {
+        scene
+            .measure(front(), &config(), Seed(1), mode)
+            .unwrap()
+            .cloud
+    };
+    assert_eq!(shot(beam).points[0].class, PointClass::Vegetation);
+    assert_eq!(
+        shot(Sampling {
+            transmission: 1.,
+            ..beam
+        })
+        .points[0]
+            .class,
+        PointClass::Ground
+    );
+    let mirror = ScanScene::from_surfaces(
+        default(),
+        surfaces(0., PointClass::Water)
+            .chain(surfaces(7., PointClass::Building))
+            .collect(),
+    );
+    let noisy = ScannerConfig {
+        noise_probability: 1.,
+        ..config()
+    };
+    let ghost = mirror
+        .measure(
+            front(),
+            &noisy,
+            Seed(2),
+            Sampling {
+                reflection: 1.,
+                ..beam
+            },
+        )
+        .unwrap();
+    assert_eq!(ghost.cloud.len(), 2);
+    assert!((ghost.cloud.points[1].position.z + 7.).abs() < 0.001);
+    let scattering = mirror
+        .measure(
+            front(),
+            &noisy,
+            Seed(2),
+            Sampling {
+                scatter: 1.,
+                ..beam
+            },
+        )
+        .unwrap();
+    assert!((0.0..5.).contains(&scattering.cloud.points[1].position.z));
+}
+
+#[test]
+fn full_sphere_looks_back_and_paths_clear_roofs() {
+    use trajectory::{SceneBounds, TrajectoryKind};
+    let scene = ScanScene::new(cloud(&[Vec3::ZERO, Vec3::Z * 7.]), vec![]);
+    let f = scene
+        .measure(
+            front(),
+            &config(),
+            Seed(3),
+            Sampling {
+                sphere: true,
+                ..default()
+            },
+        )
+        .unwrap();
+    assert_eq!(f.source_indices, vec![0, 1]);
+    let bounds = SceneBounds {
+        min: Vec3::ZERO,
+        max: Vec3::new(50., 130., 50.),
+    };
+    for kind in [
+        TrajectoryKind::Polyline,
+        TrajectoryKind::Bezier,
+        TrajectoryKind::Line,
+        TrajectoryKind::Orbit,
+        TrajectoryKind::Stations,
+    ] {
+        let path = bounds.randomized(kind, 14, Seed(4));
+        let fixed = bounds.plan(&path, &config(), true);
+        for &pose in &path {
+            assert!(pose.position.y > 130.);
+            let c = bounds.for_frame(pose, &fixed, Some(4.), path.len());
+            assert_eq!(c.vertical_fov, fixed.vertical_fov);
+            assert!((c.sample_step * pose.position.distance(bounds.center()) - 5.).abs() < 0.001);
+        }
+    }
 }
 
 #[test]

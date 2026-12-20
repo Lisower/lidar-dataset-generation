@@ -5,7 +5,7 @@ use bevy::math::Vec3;
 use generation_core::Occupancy;
 use generation_core::{PointCloud, Seed, presets::load_preset_config};
 use lidar_simulator::{ScanAccumulator, ScanScene, ScannerConfig};
-use rand::seq::SliceRandom;
+use rand::seq::index;
 use terrains_generator::{TerrainPresetData, sources::choose, try_generate_from_data};
 
 use super::{
@@ -118,14 +118,14 @@ pub(super) fn generate(
     let mut rng = seed.with_label("stations").rng();
     let config = ScannerConfig {
         sample_step: scan.sample_step,
-        noise_probability: scan.noise_probability,
+        noise_probability: scan.noise_probability / scan.stations.max(1) as f32,
         ..Default::default()
     };
     let mut combined = ScanAccumulator::new(terrain.scene.cloud.len());
     let mut stations = Vec::new();
-    let mut sites = terrain.sites.clone();
-    let (selected, _) = sites.partial_shuffle(&mut rng, scan.stations as usize);
-    for (station, &Vec3 { x, y, z }) in selected.iter().enumerate() {
+    let selected = index::sample(&mut rng, terrain.sites.len(), scan.stations as usize);
+    for (station, site) in selected.iter().enumerate() {
+        let Vec3 { x, y, z } = terrain.sites[site];
         stations.push([x, y, z]);
         let frame = terrain
             .scene

@@ -1,6 +1,7 @@
 //! Общая сцена сканирования из RON-пресета любого генератора. Мир — Y-up.
-use crate::ScanScene;
+use crate::{ScanScene, Surface};
 use bevy::prelude::*;
+use generation_core::PointClass;
 use generation_core::{
     Seed,
     presets::{PresetMeta, load_preset_config},
@@ -15,20 +16,28 @@ fn y_up() -> Mat4 {
 // Одинаковый контракт иерархии частей обоих генераторов; сохраняем все
 // трансформации и реальную геометрию, включая двусторонние листья.
 macro_rules! collector {
-    ($name:ident, $part:ty) => {
-        fn $name(part: &$part, parent: Mat4, triangles: &mut Vec<[Vec3; 3]>) {
+    ($name:ident, $part:ty,$class:expr) => {
+        fn $name(part: &$part, parent: Mat4, triangles: &mut Vec<Surface>) {
             let world = parent
                 * Mat4::from_scale_rotation_translation(
                     part.transform.scale,
                     part.transform.rotation,
                     part.transform.translation,
                 );
+            let mut template = Surface::new([Vec3::ZERO; 3], $class);
+            template.foliage = $class == PointClass::Vegetation
+                && (part.name.contains("лист") || part.name.contains("хво"));
+            template.mirror = part.name.contains("стекло");
             for face in &part.faces {
-                let vertices: Vec<_> = face
-                    .triangulate()
-                    .map(|p| world.transform_point3(p))
-                    .collect();
-                triangles.extend(vertices.chunks_exact(3).map(|t| [t[0], t[1], t[2]]));
+                let mut vertices = face.triangulate().map(|p| world.transform_point3(p));
+                while let (Some(a), Some(b), Some(c)) =
+                    (vertices.next(), vertices.next(), vertices.next())
+                {
+                    triangles.push(Surface {
+                        vertices: [a, b, c],
+                        ..template
+                    });
+                }
             }
             for child in &part.children {
                 $name(child, world, triangles);
@@ -36,10 +45,18 @@ macro_rules! collector {
         }
     };
 }
-collector!(building_triangles, buildings_generator::generation::Part);
-collector!(plant_triangles, plants_generator::generation::part::Part);
+collector!(
+    building_triangles,
+    buildings_generator::generation::Part,
+    PointClass::Building
+);
+collector!(
+    plant_triangles,
+    plants_generator::generation::part::Part,
+    PointClass::Vegetation
+);
 
-fn landscape_triangles(landscape: &Landscape, triangles: &mut Vec<[Vec3; 3]>) {
+fn landscape_triangles(landscape: &Landscape, triangles: &mut Vec<Surface>) {
     let h = &landscape.heightfield;
     let point = |i, j| {
         let xy = h.node_xy(i, j);
@@ -53,7 +70,7 @@ fn landscape_triangles(landscape: &Landscape, triangles: &mut Vec<[Vec3; 3]>) {
                 point(i + 1, j + 1),
                 point(i, j + 1),
             ];
-            triangles.extend([[a, b, c], [a, c, d]]);
+            triangles.extend([[a, b, c], [a, c, d]].map(|v| Surface::new(v, PointClass::Ground)));
             let water = [
                 h.index(i, j),
                 h.index(i + 1, j),
@@ -64,50 +81,14 @@ fn landscape_triangles(landscape: &Landscape, triangles: &mut Vec<[Vec3; 3]>) {
             let positions = [a, b, c, d];
             for ids in [[0, 1, 2], [0, 2, 3]] {
                 if ids.iter().all(|&k| water[k].is_some()) {
-                    triangles.push(
+                    triangles.push(Surface::new(
                         ids.map(|k| Vec3::new(positions[k].x, water[k].unwrap(), positions[k].z)),
-                    );
+                        PointClass::Water,
+                    ));
                 }
             }
         }
     }
-}
-
-/// Готовит точки и треугольники территории в мировых координатах Y-up:
-/// (x, y, z) генератора переходят в (x, z, -y).
-pub fn from_terrain(scene: &terrains_generator::TerrainScene) -> ScanScene {
-    let mut triangles = Vec::new();
-    landscape_triangles(&scene.landscape, &mut triangles);
-    for placed in &scene.buildings {
-        let world = y_up()
-            * Mat4::from_rotation_translation(
-                Quat::from_rotation_z(placed.rotation),
-                placed.position,
-            );
-        building_triangles(&placed.building.root, world, &mut triangles);
-    }
-    for placed in scene.trees.iter().chain(&scene.bushes) {
-        let height = scene
-            .landscape
-            .heightfield
-            .height_at(placed.position.x, placed.position.y);
-        let world = y_up()
-            * Mat4::from_rotation_translation(
-                Quat::from_rotation_z(placed.rotation),
-                placed.position.extend(height),
-            );
-        plant_triangles(&placed.plant.root, world, &mut triangles);
-    }
-    for instance in &scene.grass.instances {
-        plant_triangles(
-            &scene.grass.variants[instance.variant].part,
-            y_up() * instance.matrix(),
-            &mut triangles,
-        );
-    }
-    let mut cloud = scene.point_cloud();
-    cloud.transform_by(y_up());
-    ScanScene::new(cloud, triangles)
 }
 
 pub fn from_preset(
@@ -168,5 +149,53 @@ pub fn from_preset(
         _ => return Err(format!("Неизвестная категория: {}", meta.id)),
     }
     cloud.transform_by(y_up());
-    Ok(ScanScene::new(cloud, triangles))
+    Ok(ScanScene::from_surfaces(cloud, triangles))
+}
+
+/// В режиме лучей можно не собирать вторую копию всех исходных точек.
+pub fn from_terrain(scene: &terrains_generator::TerrainScene) -> ScanScene {
+    from_terrain_with_cloud(scene, true)
+}
+
+pub fn from_terrain_with_cloud(
+    scene: &terrains_generator::TerrainScene,
+    include_cloud: bool,
+) -> ScanScene {
+    let mut triangles = Vec::new();
+    landscape_triangles(&scene.landscape, &mut triangles);
+    for placed in &scene.buildings {
+        let world = y_up()
+            * Mat4::from_rotation_translation(
+                Quat::from_rotation_z(placed.rotation),
+                placed.position,
+            );
+        building_triangles(&placed.building.root, world, &mut triangles);
+    }
+    for placed in scene.trees.iter().chain(&scene.bushes) {
+        let height = scene
+            .landscape
+            .heightfield
+            .height_at(placed.position.x, placed.position.y);
+        let world = y_up()
+            * Mat4::from_rotation_translation(
+                Quat::from_rotation_z(placed.rotation),
+                placed.position.extend(height),
+            );
+        plant_triangles(&placed.plant.root, world, &mut triangles);
+    }
+    for instance in &scene.grass.instances {
+        plant_triangles(
+            &scene.grass.variants[instance.variant].part,
+            y_up() * instance.matrix(),
+            &mut triangles,
+        );
+    }
+
+    let mut cloud = if include_cloud {
+        scene.point_cloud()
+    } else {
+        Default::default()
+    };
+    cloud.transform_by(y_up());
+    ScanScene::from_surfaces(cloud, triangles)
 }

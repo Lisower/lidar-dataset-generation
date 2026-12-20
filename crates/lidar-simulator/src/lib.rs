@@ -3,10 +3,13 @@
 
 pub mod demo;
 mod occlusion;
+pub use occlusion::Surface;
+mod measurement;
+pub use measurement::*;
 pub mod sources;
 pub mod trajectory;
 
-use std::collections::BTreeMap;
+use std::collections::HashMap;
 
 use bevy::prelude::*;
 use buildings_generator::{Building, generation::Part};
@@ -19,7 +22,7 @@ use occlusion::Occlusion;
 #[derive(Clone, Debug)]
 pub struct ScannerConfig {
     /// Шаг на плоскости камеры в 10 м от сканера, м.
-    /// Для сферического кадра это длина дуги на сфере радиуса 10 м.
+    /// Проекция перспективная: плотность падает с дальностью и углом падения.
     pub sample_step: f32,
     pub horizontal_fov: f32,
     pub vertical_fov: f32,
@@ -27,7 +30,7 @@ pub struct ScannerConfig {
     pub max_range: f32,
     /// Вероятность ДОБАВИТЬ шумовую точку к каждому принятому отсчёту.
     pub noise_probability: f32,
-    /// Максимальное смещение по каждой оси камеры (мировой оси для сферы), м.
+    /// Максимальное смещение по каждой локальной оси камеры, м.
     pub noise_extent: f32,
     /// Допуск к поверхности, м (для численных ошибок и jitter генератора).
     pub surface_tolerance: f32,
@@ -41,8 +44,8 @@ impl Default for ScannerConfig {
             vertical_fov: 70.0_f32.to_radians(),
             min_range: 0.1,
             max_range: 150.0,
-            noise_probability: 0.02,
-            noise_extent: 0.12,
+            noise_probability: 0.004,
+            noise_extent: 1.2,
             surface_tolerance: 0.005,
         }
     }
@@ -50,17 +53,13 @@ impl Default for ScannerConfig {
 
 impl ScannerConfig {
     pub fn validate(&self) -> Result<(), &'static str> {
+        if !self.sample_step.is_finite() || self.sample_step <= 0.0 {
+            return Err("sample_step должен быть конечным и положительным");
+        }
         for angle in [self.horizontal_fov, self.vertical_fov] {
             if !angle.is_finite() || angle <= 0.0 || angle >= std::f32::consts::PI {
                 return Err("поле зрения должно быть между 0 и PI");
             }
-        }
-        self.validate_measurement()
-    }
-
-    fn validate_measurement(&self) -> Result<(), &'static str> {
-        if !self.sample_step.is_finite() || self.sample_step <= 0.0 {
-            return Err("sample_step должен быть конечным и положительным");
         }
         if !self.min_range.is_finite()
             || !self.max_range.is_finite()
@@ -99,14 +98,32 @@ impl ScannerPose {
     }
 }
 
-/// Исходные точки и непрозрачные треугольники, ускоренные деревом AABB.
+/// Исходные точки и индекс геометрии с материалами.
 pub struct ScanScene {
     pub cloud: PointCloud,
     occlusion: Occlusion,
 }
 
 impl ScanScene {
+    /// World-space geometry for the editor, already transformed and indexed.
+    pub fn surfaces(&self) -> &[Surface] {
+        &self.occlusion.triangles
+    }
+    pub fn pick(&self, origin: Vec3, direction: Dir3) -> Option<Vec3> {
+        self.occlusion
+            .trace(origin, *direction, f32::INFINITY, false)
+            .map(|hit| origin + *direction * hit.distance)
+    }
     pub fn new(cloud: PointCloud, triangles: Vec<[Vec3; 3]>) -> Self {
+        Self::from_surfaces(
+            cloud,
+            triangles
+                .into_iter()
+                .map(|v| Surface::new(v, PointClass::Building))
+                .collect(),
+        )
+    }
+    pub fn from_surfaces(cloud: PointCloud, triangles: Vec<Surface>) -> Self {
         Self {
             cloud,
             occlusion: Occlusion::new(triangles),
@@ -119,7 +136,7 @@ impl ScanScene {
             part: &Part,
             parent: Mat4,
             cloud: &mut PointCloud,
-            triangles: &mut Vec<[Vec3; 3]>,
+            triangles: &mut Vec<Surface>,
         ) {
             let world = parent
                 * Mat4::from_scale_rotation_translation(
@@ -136,7 +153,12 @@ impl ScanScene {
                     .map(|p| world.transform_point3(p))
                     .collect();
                 for triangle in vertices.chunks_exact(3) {
-                    triangles.push([triangle[0], triangle[1], triangle[2]]);
+                    let mut t = Surface::new(
+                        [triangle[0], triangle[1], triangle[2]],
+                        PointClass::Building,
+                    );
+                    t.mirror = part.name.contains("стекло");
+                    triangles.push(t);
                 }
             }
             for child in &part.children {
@@ -151,7 +173,7 @@ impl ScanScene {
             &mut cloud,
             &mut triangles,
         );
-        Self::new(cloud, triangles)
+        Self::from_surfaces(cloud, triangles)
     }
 
     /// Проверка видимости предшествует прореживанию: скрытая точка не занимает ячейку.
@@ -161,79 +183,60 @@ impl ScanScene {
         config: &ScannerConfig,
         seed: Seed,
     ) -> Result<ScanFrame, &'static str> {
-        config.validate()?;
-        if !pose.position.is_finite()
-            || !pose.rotation.is_finite()
-            || !pose.rotation.is_normalized()
-        {
-            return Err("некорректная поза сканера");
-        }
-        let inverse_rotation = pose.rotation.inverse();
-        let tan_h = (config.horizontal_fov * 0.5).tan();
-        let tan_v = (config.vertical_fov * 0.5).tan();
-        Ok(self.scan_projected(pose, config, seed, |delta| {
-            let local = inverse_rotation * delta;
-            let depth = -local.z;
-            if depth <= 0.0 || local.x.abs() > depth * tan_h || local.y.abs() > depth * tan_v {
-                return None;
-            }
-            // Z-buffer на плоскости камеры: один ближайший видимый возврат
-            // на луч/ячейку. Мировая сетка создавала одинаковую плотность
-            // на фронтальных и почти касательных поверхностях.
-            let projected = Vec2::new(local.x, local.y) * (10.0 / depth);
-            let p = (projected / config.sample_step).floor();
-            Some((p.x as i64, p.y as i64))
-        }))
+        self.measure(pose, config, seed, Sampling::default())
     }
-
-    /// Сферический кадр 360° × 180° из мировой позиции (Y-up).
-    /// Угловой шаг задаётся отношением `sample_step / 10`; поля FOV не используются.
     pub fn scan_spherical(
         &self,
         position: Vec3,
         config: &ScannerConfig,
         seed: Seed,
     ) -> Result<ScanFrame, &'static str> {
-        use std::f64::consts::{FRAC_PI_2, PI, TAU};
-
-        config.validate_measurement()?;
-        if !position.is_finite() {
-            return Err("некорректная позиция сканера");
-        }
-        let step = f64::from(config.sample_step) / 10.0;
-        let azimuth_cells = (TAU / step).ceil();
-        let elevation_cells = (PI / step).ceil();
-        let pose = ScannerPose {
-            position,
-            rotation: Quat::IDENTITY,
-        };
-        Ok(self.scan_projected(pose, config, seed, |delta| {
-            let horizontal = f64::from(delta.x).hypot(f64::from(delta.z));
-            let elevation = f64::from(delta.y).atan2(horizontal);
-            let row = ((elevation + FRAC_PI_2) / PI * elevation_cells)
-                .floor()
-                .min(elevation_cells - 1.0);
-            let column = if horizontal == 0.0 {
-                0.0
-            } else {
-                let azimuth = f64::from(delta.x).atan2(f64::from(delta.z));
-                // Ячейка с индексом 0 перекрывает начало и конец оборота.
-                (azimuth / TAU * azimuth_cells)
-                    .round()
-                    .rem_euclid(azimuth_cells)
-            };
-            Some((column as i64, row as i64))
-        }))
+        self.measure(
+            ScannerPose {
+                position,
+                rotation: Quat::IDENTITY,
+            },
+            config,
+            seed,
+            Sampling {
+                sphere: true,
+                ..Default::default()
+            },
+        )
     }
 
-    fn scan_projected(
+    pub fn measure(
         &self,
         pose: ScannerPose,
         config: &ScannerConfig,
         seed: Seed,
-        project: impl Fn(Vec3) -> Option<(i64, i64)>,
-    ) -> ScanFrame {
-        let mut cells = BTreeMap::<(i64, i64), (usize, f32)>::new();
+        sampling: Sampling,
+    ) -> Result<ScanFrame, &'static str> {
+        sampling.validate()?;
+        if sampling.sphere {
+            ScannerConfig {
+                horizontal_fov: 1.,
+                vertical_fov: 1.,
+                ..config.clone()
+            }
+            .validate()?;
+        } else {
+            config.validate()?;
+        }
+        if !pose.position.is_finite()
+            || !pose.rotation.is_finite()
+            || !pose.rotation.is_normalized()
+        {
+            return Err("некорректная поза сканера");
+        }
+        if sampling.rays {
+            return self.emit(pose, config, seed, sampling);
+        }
+        let mut gaps = seed.with_label("canopy").rng();
+        let mut cells = HashMap::<(i64, i64), (usize, f32)>::new();
+        let inverse_rotation = pose.rotation.inverse();
+        let tan_h = (config.horizontal_fov * 0.5).tan();
+        let tan_v = (config.vertical_fov * 0.5).tan();
         for (index, point) in self.cloud.points.iter().enumerate() {
             let delta = point.position - pose.position;
             let distance = delta.length();
@@ -244,8 +247,26 @@ impl ScanScene {
             {
                 continue;
             }
-            let Some(key) = project(delta) else {
-                continue;
+            let local = inverse_rotation * delta;
+            let depth = -local.z;
+            let key = if sampling.sphere {
+                let angle = angles(local).as_dvec2();
+                let columns = (std::f64::consts::TAU * 10. / f64::from(config.sample_step)).ceil();
+                let rows = (std::f64::consts::PI * 10. / f64::from(config.sample_step)).ceil();
+                let col = (angle.x / std::f64::consts::TAU * columns)
+                    .round()
+                    .rem_euclid(columns);
+                let row = ((angle.y / std::f64::consts::PI + 0.5) * rows)
+                    .floor()
+                    .clamp(0., rows - 1.);
+                (col as i64, row as i64)
+            } else {
+                if depth <= 0.0 || local.x.abs() > depth * tan_h || local.y.abs() > depth * tan_v {
+                    continue;
+                }
+                let cell =
+                    (Vec2::new(local.x, local.y) * (10.0 / depth) / config.sample_step).floor();
+                (cell.x as i64, cell.y as i64)
             };
             if cells
                 .get(&key)
@@ -253,11 +274,16 @@ impl ScanScene {
             {
                 continue;
             }
-            if self.occlusion.blocked(
-                pose.position,
-                delta / distance,
-                distance - config.surface_tolerance,
-            ) {
+            if self
+                .occlusion
+                .trace(
+                    pose.position,
+                    delta / distance,
+                    distance - config.surface_tolerance,
+                    gaps.random::<f32>() < sampling.transmission,
+                )
+                .is_some()
+            {
                 continue;
             }
             cells.insert(key, (index, distance));
@@ -268,30 +294,38 @@ impl ScanScene {
         cloud
             .points
             .extend(source_indices.iter().map(|&i| self.cloud.points[i]));
-        let mut rng = seed.rng();
-        for &index in &source_indices {
-            if rng.random::<f32>() < config.noise_probability {
-                // Шум по двум осям плоскости камеры и по глубине измерения.
-                let offset = pose.rotation
-                    * Vec3::new(
-                        rng.random_range(-config.noise_extent..=config.noise_extent),
-                        rng.random_range(-config.noise_extent..=config.noise_extent),
-                        rng.random_range(-config.noise_extent..=config.noise_extent),
-                    );
-                cloud.points.push(Point::new(
-                    self.cloud.points[index].position + offset,
-                    PointClass::LowNoise,
-                ));
-            }
-        }
-        ScanFrame {
+        self.noise(&mut cloud, pose, config, seed, sampling);
+        Ok(ScanFrame {
             source_indices,
             cloud,
+        })
+    }
+
+    /// Scan an explicit sequence of poses (a trajectory) and accumulate the
+    /// result. Each frame gets a deterministic child seed derived from `seed`
+    /// and its index; repeated source hits are deduplicated by
+    /// [`ScanAccumulator`], while low-noise returns are kept per frame.
+    pub fn scan_trajectory(
+        &self,
+        poses: &[ScannerPose],
+        config: &ScannerConfig,
+        seed: Seed,
+    ) -> Result<ScanAccumulator, &'static str> {
+        config.validate()?;
+        let mut accumulated = ScanAccumulator::new(self.cloud.points.len());
+        for (index, &pose) in poses.iter().enumerate() {
+            let frame = self.scan(
+                pose,
+                config,
+                seed.with_label("trajectory-frame").child(index as u64),
+            )?;
+            accumulated.add(&frame);
         }
+        Ok(accumulated)
     }
 }
 
-/// Сначала в cloud идут исходные отсчёты, затем добавленные Low Noise.
+/// Сначала в cloud идут отсчёты, затем шум. В лучевом режиме индексов нет.
 #[derive(Clone, Debug)]
 pub struct ScanFrame {
     pub source_indices: Vec<usize>,

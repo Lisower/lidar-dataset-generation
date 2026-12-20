@@ -38,6 +38,8 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            commands::terrain_catalog,
+            commands::generate_dataset,
             commands::catalog,
             commands::point_classes,
             commands::default_output_dir,

@@ -12,3 +12,7 @@ landscapes-generator = { path = "../landscapes-generator" }
 terrains-generator = { path = "../terrains-generator" }
 bevy.workspace = true
 rand.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(windows)'.build-dependencies]
+tauri-winres = "0.3.7"
