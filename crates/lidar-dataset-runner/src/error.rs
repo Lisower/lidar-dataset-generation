@@ -13,6 +13,8 @@ use crate::dataset::recipe::ValidationIssue;
 /// Ошибка раннера.
 #[derive(Debug, Error)]
 pub enum RunnerError {
+    #[error("ошибка сканирования: {0}")]
+    Scan(String),
     /// Рецепт не прошёл валидацию.
     #[error("рецепт не прошёл проверку: {} замечаний", .0.len())]
     Validation(Vec<ValidationIssue>),

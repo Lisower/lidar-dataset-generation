@@ -287,3 +287,59 @@ mod tests {
         assert_eq!(codes, vec![2, 6, 5, 9, 7, 1]);
     }
 }
+
+use crate::dataset::pipeline::{Plan, Progress, generate};
+
+#[tauri::command]
+pub fn terrain_catalog(
+    state: State<'_, AppState>,
+    root: Option<PathBuf>,
+) -> Result<(PathBuf, Vec<(String, String)>), String> {
+    let root = root
+        .or_else(|| state.paths.presets_root.clone())
+        .ok_or("Укажите папку presets")?;
+    let store = generation_core::presets::PresetStore::discover("terrains", &root);
+    let mut entries: Vec<_> = store
+        .presets
+        .iter()
+        .map(|p| (p.id.clone(), p.name.clone()))
+        .collect();
+    if entries.is_empty() {
+        return Err("В папке нет пресетов terrains".into());
+    }
+    entries.sort();
+    Ok((root, entries))
+}
+
+#[tauri::command]
+pub async fn generate_dataset(
+    app: AppHandle,
+    root: PathBuf,
+    output: PathBuf,
+    plan: Plan,
+) -> Result<Progress, String> {
+    let cancel = Arc::new(AtomicBool::new(false));
+    {
+        let state = app.state::<AppState>();
+        let mut guard = state.job.lock().map_err(|_| "Ошибка блокировки задачи")?;
+        if guard.is_some() {
+            return Err("Уже идёт генерация".into());
+        }
+        *guard = Some(JobHandle {
+            id: "pipeline".into(),
+            cancel: cancel.clone(),
+        });
+    }
+    let handle = app.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        guarded(|| {
+            generate(&root, &output, &plan, &cancel, |s| {
+                let _ = handle.emit("dataset-progress", s.clone());
+            })
+            .map_err(|e| e.to_string())
+        })
+    })
+    .await;
+    app.state::<AppState>().set_job(None);
+    result.map_err(|e| e.to_string())??
+}

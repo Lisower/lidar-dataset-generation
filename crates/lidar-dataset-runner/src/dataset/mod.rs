@@ -10,8 +10,11 @@ pub mod job;
 pub mod merge;
 pub mod preview;
 pub mod recipe;
+mod scan;
 pub mod scene;
 pub mod stats;
 
 #[cfg(test)]
 pub(crate) mod test_support;
+
+pub mod pipeline;

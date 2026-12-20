@@ -20,6 +20,7 @@ landscapes-generator = { path = "../landscapes-generator" }
 buildings-generator = { path = "../buildings-generator" }
 plants-generator = { path = "../plants-generator" }
 terrains-generator = { path = "../terrains-generator" }
+lidar-simulator = { path = "../lidar-simulator" }
 bevy.workspace = true
 rand.workspace = true
 serde.workspace = true

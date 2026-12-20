@@ -444,6 +444,7 @@ mod tests {
             scenes: 1,
             seed: 0,
             landscape: "plain".into(),
+            scan: None,
             max_slope_deg: 25.0,
             elements: vec![ElementSpec {
                 kind: ElementKind::Building,
@@ -472,6 +473,7 @@ mod tests {
             scenes: 3,
             seed: 0,
             landscape: "slope".into(),
+            scan: None,
             max_slope_deg: 25.0,
             elements: vec![ElementSpec {
                 kind: ElementKind::Tree,
@@ -492,6 +494,7 @@ mod tests {
             scenes: 1,
             seed: 0,
             landscape: "нет-такого".into(),
+            scan: None,
             max_slope_deg: 25.0,
             elements: vec![ElementSpec {
                 kind: ElementKind::Tree,
@@ -522,6 +525,7 @@ mod tests {
             scenes: 1,
             seed: 7,
             landscape: "plain".into(),
+            scan: None,
             max_slope_deg: 10.0,
             elements: vec![ElementSpec {
                 kind: ElementKind::Building,
@@ -554,6 +558,7 @@ mod tests {
             scenes: 1,
             seed: 3,
             landscape: "plain".into(),
+            scan: None,
             max_slope_deg: 20.0,
             elements: vec![ElementSpec {
                 kind: ElementKind::Building,
@@ -578,6 +583,7 @@ mod tests {
             scenes: 1,
             seed: 11,
             landscape: "plain".into(),
+            scan: None,
             max_slope_deg: 30.0,
             elements: vec![
                 ElementSpec {
@@ -638,6 +644,7 @@ mod tests {
             scenes: 1,
             seed: 1,
             landscape: "plain".into(),
+            scan: None,
             max_slope_deg: 30.0,
             elements: vec![ElementSpec {
                 kind: ElementKind::Tree,
@@ -660,6 +667,7 @@ mod tests {
             scenes: 1,
             seed: 21,
             landscape: "plain".into(),
+            scan: None,
             max_slope_deg: 30.0,
             elements: vec![
                 ElementSpec {
@@ -717,6 +725,7 @@ mod tests {
             scenes: 1,
             seed: 4,
             landscape: "plain".into(),
+            scan: None,
             max_slope_deg: 30.0,
             elements: vec![
                 ElementSpec {

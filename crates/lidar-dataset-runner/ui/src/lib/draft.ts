@@ -20,6 +20,13 @@ function isRecipe(value: unknown): value is Recipe {
   }
   const candidate = value as Partial<Recipe>;
   return (
+    (candidate.scan === undefined || (
+      candidate.scan && candidate.scan.weights &&
+      typeof candidate.scan.weights === "object" &&
+      Object.values(candidate.scan.weights).every(Number.isFinite) &&
+      [candidate.scan.shotsPerTerrain, candidate.scan.stations, candidate.scan.height,
+        candidate.scan.sampleStep, candidate.scan.noiseProbability].every(Number.isFinite)
+    )) &&
     typeof candidate.scenes === "number" &&
     typeof candidate.seed === "number" &&
     typeof candidate.landscape === "string" &&

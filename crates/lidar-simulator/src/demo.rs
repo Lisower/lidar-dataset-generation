@@ -27,6 +27,8 @@ pub struct DemoOptions {
     pub preset: Option<String>,
     pub trajectory: TrajectoryKind,
     pub auto_fov: bool,
+    pub density: Option<f32>,
+    pub sampling: crate::Sampling,
 }
 
 impl Default for DemoOptions {
@@ -40,6 +42,8 @@ impl Default for DemoOptions {
             preset: None,
             trajectory: TrajectoryKind::Orbit,
             auto_fov: true,
+            density: Some(8.),
+            sampling: crate::Sampling::realistic(),
         }
     }
 }
@@ -51,7 +55,9 @@ struct Demo {
     bounds: SceneBounds,
     preset_label: String,
     active_scanner: ScannerConfig,
+    fixed: ScannerConfig,
     path: Vec<ScannerPose>,
+    keys: Vec<ScannerPose>,
     index: usize,
     pose: ScannerPose,
     frame: ScanFrame,
@@ -113,17 +119,17 @@ impl Demo {
             });
             (ScanScene::from_building(&building), "building".into())
         };
-        let bounds = SceneBounds::from_cloud(&scene.cloud).ok_or("Пустая сцена")?;
-        let path = bounds.trajectory(options.trajectory, options.frames, options.seed);
+        let bounds = scene.bounds().ok_or("Пустая сцена")?;
+        let path = bounds.randomized(options.trajectory, options.frames, options.seed);
         let pose = path[0];
-        let active_scanner = if options.auto_fov {
-            bounds.fit_config(pose, &options.scanner)
-        } else {
-            options.scanner.clone()
-        };
-        let frame = scene
-            .scan(pose, &active_scanner, options.seed.child(0))
-            .expect("validated options");
+        let fixed = bounds.plan(&path, &options.scanner, options.auto_fov);
+        let active_scanner = bounds.for_frame(pose, &fixed, options.density, 1);
+        let frame = scene.measure(
+            pose,
+            &active_scanner,
+            options.seed.child(0),
+            options.sampling,
+        )?;
         let mut accumulated = ScanAccumulator::new(scene.cloud.len());
         accumulated.add(&frame);
         Ok(Self {
@@ -131,8 +137,10 @@ impl Demo {
             bounds,
             preset_label,
             active_scanner,
+            fixed,
             scene,
             path,
+            keys: Vec::new(),
             index: 0,
             pose,
             frame,
@@ -151,17 +159,26 @@ impl Demo {
             self.accumulated = ScanAccumulator::new(self.scene.cloud.len());
         }
         self.pose = pose;
-        self.active_scanner = if self.options.auto_fov {
-            self.bounds.fit_config(pose, &self.options.scanner)
+        if reset {
+            self.fixed = self
+                .bounds
+                .plan(&self.path, &self.options.scanner, self.options.auto_fov);
+        }
+        let n = if self.cumulative || self.running {
+            self.path.len()
         } else {
-            self.options.scanner.clone()
+            1
         };
+        self.active_scanner = self
+            .bounds
+            .for_frame(pose, &self.fixed, self.options.density, n);
         self.frame = self
             .scene
-            .scan(
+            .measure(
                 pose,
                 &self.active_scanner,
                 self.options.seed.child(self.accumulated.frames as u64),
+                self.options.sampling,
             )
             .expect("validated options");
         self.accumulated.add(&self.frame);
@@ -179,46 +196,30 @@ impl Demo {
         if !self.show_context {
             return point_cloud_mesh(self.result());
         }
-        let mut mask = vec![false; self.scene.cloud.len()];
-        if self.cumulative {
-            mask.clone_from(&self.accumulated.seen);
-        } else {
-            for &index in &self.frame.source_indices {
-                mask[index] = true;
+        // Cap only the grey preview. Measured returns and exports retain their resolution.
+        let stride = self.scene.cloud.len().div_ceil(250_000).max(1);
+        let mut mesh = point_cloud_mesh(&PointCloud::default());
+        let mut positions = Vec::new();
+        let mut colors = Vec::new();
+        let mut sizes = Vec::new();
+        for (i, point) in self.scene.cloud.points.iter().enumerate().step_by(stride) {
+            let seen = if self.cumulative {
+                self.accumulated.seen[i]
+            } else {
+                self.frame.source_indices.binary_search(&i).is_ok()
+            };
+            if seen {
+                continue;
             }
+            positions.push(point.position.to_array());
+            colors.push([0.38, 0.40, 0.43, 1.]);
+            sizes.push(point.class.point_size());
         }
-        let mut mesh = point_cloud_mesh(&self.scene.cloud);
-        let mut colors: Vec<[f32; 4]> = self
-            .scene
-            .cloud
-            .points
-            .iter()
-            .zip(mask)
-            .map(|(point, seen)| {
-                if seen {
-                    let c = point.class.color().to_srgba();
-                    [c.red, c.green, c.blue, 1.0]
-                } else {
-                    [0.38, 0.40, 0.43, 1.0]
-                }
-            })
-            .collect();
-        let mut positions: Vec<[f32; 3]> =
-            self.scene.cloud.positions().map(|p| p.to_array()).collect();
-        let mut sizes: Vec<f32> = self
-            .scene
-            .cloud
-            .points
-            .iter()
-            .map(|point| point.class.point_size())
-            .collect();
         for point in &self.result().points {
-            if point.class == PointClass::LowNoise {
-                positions.push(point.position.to_array());
-                let c = point.class.color().to_srgba();
-                colors.push([c.red, c.green, c.blue, 1.0]);
-                sizes.push(PointClass::LowNoise.point_size());
-            }
+            positions.push(point.position.to_array());
+            let c = point.class.color().to_srgba();
+            colors.push([c.red, c.green, c.blue, 1.]);
+            sizes.push(point.class.point_size());
         }
         mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
         mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
@@ -229,6 +230,13 @@ impl Demo {
 
 pub fn validate_options(options: &DemoOptions) -> Result<(), &'static str> {
     options.scanner.validate()?;
+    options.sampling.validate()?;
+    if options
+        .density
+        .is_some_and(|d| !d.is_finite() || !(0.01..=10000.).contains(&d))
+    {
+        return Err("Плотность от 0.01 до 10000 точек/м²");
+    }
     if !options.source_step.is_finite() || options.source_step < 0.02 {
         return Err("source-step должен быть не меньше 0.02 м");
     }
@@ -260,11 +268,22 @@ pub fn preset_selector() -> PresetSelectorPlugin {
     }
 }
 
-/// Общий XYZ-экспорт generation-core; PLY оставлен для существующих сценариев.
+/// Экспорт скана: `.xyz` пишется в Z-up (Y и Z меняются местами),
+/// `.ply` оставлен для существующих сценариев в координатах сканера (Y-up).
 pub fn export_scan(cloud: &PointCloud, path: impl AsRef<Path>) -> std::io::Result<()> {
     let path = path.as_ref();
     match path.extension().and_then(|s| s.to_str()) {
-        Some("xyz") => generation_core::point_clouds::export::write_xyz(cloud, path),
+        Some("xyz") => {
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent)?
+            }
+            let mut out = BufWriter::new(std::fs::File::create(path)?);
+            for point in &cloud.points {
+                let p = point.position;
+                writeln!(out, "{} {} {} {}", point.class.code(), p.x, p.z, p.y)?;
+            }
+            out.flush()
+        }
         Some("ply") => export_ply(cloud, path),
         _ => Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
@@ -318,22 +337,58 @@ pub fn export_ply(cloud: &PointCloud, path: impl AsRef<Path>) -> std::io::Result
     out.flush()
 }
 
+pub fn run_spherical(
+    options: DemoOptions,
+    position: Vec3,
+) -> Result<(), Box<dyn std::error::Error>> {
+    validate_options(&options)?;
+    let selector = preset_selector();
+    let mut store = PresetStore::discover_all(&selector.presets_root);
+    store.load_selection(&selector.settings_dir);
+    let demo = Demo::from_store(options, Some(&store))?;
+    let frame = demo.scene.measure(
+        ScannerPose {
+            position,
+            rotation: Quat::IDENTITY,
+        },
+        &demo.options.scanner,
+        demo.options.seed.child(0),
+        crate::Sampling {
+            sphere: true,
+            ..demo.options.sampling
+        },
+    )?;
+    export_scan(&frame.cloud, &demo.options.output)?;
+    Ok(())
+}
+
 pub fn run_headless(options: DemoOptions) -> Result<(), Box<dyn std::error::Error>> {
     validate_options(&options)?;
     let selector = preset_selector();
     let mut store = PresetStore::discover_all(&selector.presets_root);
     store.load_selection(&selector.settings_dir);
     let mut demo = Demo::from_store(options, Some(&store))?;
-    demo.accumulated = ScanAccumulator::new(demo.scene.cloud.len());
-    for index in 0..demo.path.len() {
-        demo.capture(demo.path[index], false);
+    demo.cumulative = true;
+    if demo.path.len() > 1 {
+        demo.accumulated = demo.scene.measure_path(
+            &demo.path,
+            &demo.fixed,
+            demo.options.density,
+            demo.options.sampling,
+            demo.options.seed,
+        )?;
     }
     export_scan(&demo.accumulated.cloud, &demo.options.output)?;
     println!(
         "Кадров: {}, исходных точек: {}, увидено: {}, итог с Low Noise: {}. Файл: {}",
         demo.accumulated.frames,
         demo.scene.cloud.len(),
-        demo.accumulated.seen.iter().filter(|&&seen| seen).count(),
+        demo.accumulated
+            .cloud
+            .points
+            .iter()
+            .filter(|p| p.class != PointClass::LowNoise)
+            .count(),
         demo.accumulated.cloud.len(),
         demo.options.output
     );
@@ -431,38 +486,114 @@ fn controls(
         }
     }
     let mut recapture = false;
+    use TrajectoryKind::*;
+    let mut rebuild = false;
     if keys.just_pressed(KeyCode::KeyL) {
-        demo.options.trajectory = if demo.options.trajectory == TrajectoryKind::Orbit {
-            TrajectoryKind::Line
-        } else {
-            TrajectoryKind::Orbit
+        demo.options.trajectory = match demo.options.trajectory {
+            Orbit => Line,
+            Line => Polyline,
+            Polyline => Bezier,
+            Bezier => Stations,
+            Stations => Orbit,
         };
-        demo.path = demo.bounds.trajectory(
-            demo.options.trajectory,
-            demo.options.frames,
-            demo.options.seed,
-        );
+        rebuild = true;
+    }
+    if keys.just_pressed(KeyCode::Insert)
+        && let Ok(cam) = camera.single()
+    {
+        demo.keys.push(ScannerPose {
+            position: cam.translation,
+            rotation: cam.rotation,
+        });
+        if !matches!(demo.options.trajectory, Polyline | Bezier | Stations) {
+            demo.options.trajectory = Stations
+        }
+        rebuild = true;
+    }
+    if keys.just_pressed(KeyCode::Backspace) {
+        demo.keys.pop();
+        rebuild = true
+    }
+    for (key, delta) in [(KeyCode::Minus, -1), (KeyCode::Equal, 1)] {
+        if keys.just_pressed(key) {
+            demo.options.frames = demo
+                .options
+                .frames
+                .saturating_add_signed(delta)
+                .clamp(1, 10000);
+            rebuild = true
+        }
+    }
+    if rebuild {
+        demo.path = match demo.options.trajectory {
+            Stations if !demo.keys.is_empty() => demo.keys.clone(),
+            Polyline | Bezier if !demo.keys.is_empty() => crate::trajectory::interpolate(
+                &demo.keys,
+                demo.options.frames,
+                demo.options.trajectory == Bezier,
+            ),
+            k => demo
+                .bounds
+                .randomized(k, demo.options.frames, demo.options.seed),
+        };
         demo.index = 0;
         demo.pose = demo.path[0];
         recapture = true;
+    }
+    if keys.just_pressed(KeyCode::KeyB) {
+        demo.options.sampling.rays = !demo.options.sampling.rays;
+        recapture = true
+    }
+    if keys.just_pressed(KeyCode::KeyO) {
+        demo.options.sampling.sphere = !demo.options.sampling.sphere;
+        recapture = true
+    }
+    for (key, delta) in [(KeyCode::Comma, -5.), (KeyCode::Period, 5.)] {
+        if keys.just_pressed(key) {
+            demo.options.auto_fov = false;
+            let c = &mut demo.options.scanner;
+            let angle = if keys.pressed(KeyCode::ShiftLeft) {
+                &mut c.vertical_fov
+            } else {
+                &mut c.horizontal_fov
+            };
+            *angle = (angle.to_degrees() + delta).clamp(5., 175.).to_radians();
+            recapture = true;
+        }
+    }
+    if keys.just_pressed(KeyCode::KeyI) {
+        demo.options.density = if demo.options.density.is_some() {
+            None
+        } else {
+            Some(8.)
+        };
+        recapture = true
     }
     if keys.just_pressed(KeyCode::KeyF) {
         demo.options.auto_fov = !demo.options.auto_fov;
         recapture = true;
     }
     if keys.just_pressed(KeyCode::BracketLeft) {
-        demo.options.scanner.sample_step = (demo.options.scanner.sample_step / 1.25).max(0.02);
+        if let Some(d) = &mut demo.options.density {
+            *d = (*d * 1.5).min(10000.)
+        } else {
+            demo.options.scanner.sample_step = (demo.options.scanner.sample_step / 1.25).max(0.02);
+        }
         recapture = true;
     }
     if keys.just_pressed(KeyCode::BracketRight) {
-        demo.options.scanner.sample_step = (demo.options.scanner.sample_step * 1.25).min(5.0);
+        if let Some(d) = &mut demo.options.density {
+            *d = (*d / 1.5).max(0.01)
+        } else {
+            demo.options.scanner.sample_step = (demo.options.scanner.sample_step * 1.25).min(5.0);
+        }
         recapture = true;
     }
     if keys.just_pressed(KeyCode::KeyN) {
         demo.options.scanner.noise_probability = if demo.options.scanner.noise_probability > 0.0 {
             0.0
         } else {
-            0.02
+            0.004
         };
         recapture = true;
     }
@@ -554,14 +685,14 @@ fn refresh(
     }
     if let Ok(mut text) = text.single_mut() {
         text.0 = format!(
-            "LiDAR · seed {} · ракурс {}/{}\nИсходное облако: {} · шаг отдельных объектов {:.2} м\nШаг в плоскости 10 м: {:.2} м · Low Noise: {:.1}%\nРежим: {} · кадров накоплено: {}\nТочек в результате: {} · шумовых: {}\nОтображение: {} · высота сканера {:.1} м\n\nОтсканированные — цвет класса · серые — не отсканированы · Low Noise — цвет класса\n←/→ ракурс · Space кадр из камеры · T траектория · P пауза\nV всё/отсканированное · M кадр/накопление · C сброс\n[/] шаг · N шум · X сохранить XYZ/PLY\nR новый объект · Shift+R повтор · Tab камера · мышь вращение/зум\nCtrl+S пресеты · L орбита/прямая · F авто-FOV\nКамера — осмотр; Space — переснять с её позиции\n{} · {:?} · авто-FOV {} · {:.1}° × {:.1}°\n{}",
+            "LiDAR · seed {} · ракурс {}/{}\nИсходное облако: {} · шаг отдельных объектов {:.2} м\nШаг в плоскости 10 м: {:.2} м · Low Noise: {:.1}%\nРежим: {} · кадров накоплено: {}\nТочек в результате: {} · шумовых: {}\nОтображение: {} · высота сканера {:.1} м\n\nОтсканированные — цвет класса · серые — не отсканированы · Low Noise — цвет класса\n←/→ ракурс · Space кадр из камеры · T траектория · P пауза\nV всё/отсканированное · M кадр/накопление · C сброс\n[/] шаг · N шум · X сохранить XYZ/PLY\nR новый объект · Shift+R повтор · Tab камера · мышь вращение/зум\nCtrl+S пресеты · L маршрут · F авто-FOV · ,/. угол (Shift вертикаль)\nIns добавить камеру · Backspace убрать · −/+ кадров · опорных {}\nO сфера {} · B лучи {} · I автошаг · цель {} т/м²\n{} · {:?} · авто-FOV {} · {:.1}° × {:.1}°\n{}",
             demo.options.seed,
             demo.index + 1,
             demo.path.len(),
             demo.scene.cloud.len(),
             demo.options.source_step,
-            demo.options.scanner.sample_step,
-            demo.options.scanner.noise_probability * 100.0,
+            demo.active_scanner.sample_step,
+            demo.active_scanner.noise_probability * 100.0,
             if demo.cumulative {
                 "накопление"
             } else {
@@ -580,6 +711,12 @@ fn refresh(
                 "только отсканированное"
             },
             demo.pose.position.y,
+            demo.keys.len(),
+            demo.options.sampling.sphere,
+            demo.options.sampling.rays,
+            demo.options
+                .density
+                .map_or("—".into(), |v| format!("{v:.2}")),
             demo.preset_label,
             demo.options.trajectory,
             demo.options.auto_fov,
@@ -605,6 +742,10 @@ fn draw_scanner(demo: Res<Demo>, mut gizmos: Gizmos) {
         );
     }
     let pose = demo.pose;
+    if demo.options.sampling.sphere {
+        gizmos.sphere(Isometry3d::from_translation(pose.position), 1., color);
+        return;
+    }
     let h = (demo.active_scanner.horizontal_fov * 0.5).tan() * 3.0;
     let v = (demo.active_scanner.vertical_fov * 0.5).tan() * 3.0;
     let corners = [
@@ -671,6 +812,18 @@ mod tests {
                 .count(),
             captured
         );
+    }
+
+    #[test]
+    fn xyz_export_swaps_y_and_z_for_z_up() {
+        let mut cloud = PointCloud::new(PointClass::Building);
+        cloud.push(Vec3::new(1.0, 2.0, 3.0));
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/scanner-tests/axis-swap.xyz");
+        let _ = std::fs::remove_file(&path);
+        export_scan(&cloud, &path).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "6 1 3 2\n");
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]
