@@ -1,0 +1,61 @@
+(
+    seed: (0),
+    label: "седловая точка",
+    material: Rock,
+    size_m: 100.0,
+    resolution: 0.5,
+    base: (
+        z0: 4.0,
+        gx: 0.0,
+        gy: 0.0,
+    ),
+    water_level: None,
+    features: [
+        Step((
+            curve: (
+                points: [
+                    (63.795208, -48.271847),
+                    (-63.795208, 48.271847),
+                ],
+                closed: false,
+            ),
+            profile: (
+                nodes: [
+                    (-1000.0, 0.0),
+                    (-45.0, 0.0),
+                    (0.0, 18.589281),
+                    (45.0, 0.0),
+                    (1000.0, 0.0),
+                ],
+                smooth: true,
+            ),
+        )),
+        Step((
+            curve: (
+                points: [
+                    (48.27185, 63.795204),
+                    (-48.27185, -63.795204),
+                ],
+                closed: false,
+            ),
+            profile: (
+                nodes: [
+                    (-1000.0, 0.0),
+                    (-45.0, 0.0),
+                    (0.0, -13.012497),
+                    (45.0, 0.0),
+                    (1000.0, 0.0),
+                ],
+                smooth: true,
+            ),
+        )),
+    ],
+    noise: (
+        octaves: 6,
+        frequency: 0.14556691,
+        lacunarity: 2.0,
+        persistence: 0.5,
+        amplitude: 2.10992,
+    ),
+    point_jitter: 0.03,
+)

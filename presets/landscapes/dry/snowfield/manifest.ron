@@ -1,0 +1,6 @@
+(
+    id: "snowfield",
+    name: "снежные пустоши",
+    description: "",
+    kind: "snowfield",
+)

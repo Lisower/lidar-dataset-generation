@@ -1,0 +1,6 @@
+(
+    id: "wet-gorge",
+    name: "ущелье с водой",
+    description: "",
+    kind: "wet-gorge",
+)

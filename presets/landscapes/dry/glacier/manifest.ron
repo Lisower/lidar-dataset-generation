@@ -1,0 +1,6 @@
+(
+    id: "glacier",
+    name: "ледник",
+    description: "",
+    kind: "glacier",
+)

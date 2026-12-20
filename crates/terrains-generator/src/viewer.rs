@@ -1,5 +1,5 @@
 //! Composition only: reuses the team's existing Bevy camera, controls and renderers.
-//! Adds paved strips to airfield scenes.
+//! Road colors are applied to the original landscape surface.
 
 use rand::RngExt;
 use std::f32::consts::FRAC_PI_2;
@@ -15,8 +15,7 @@ use generation_core::presets::{PresetStore, load_preset_config};
 use generation_core::seeds::GlobalSeed;
 use generation_core::{Seed, ViewMode};
 use landscapes_generator::visual::{
-    PointCloudEntity as LandscapeCloud, VisualMesh as LandscapeMesh, spawn_landscape,
-    spawn_landscape_with_ground_color,
+    PointCloudEntity as LandscapeCloud, VisualMesh as LandscapeMesh, spawn_landscape_with_surface,
 };
 use plants_generator::visual::{
     PointCloudEntity as PlantCloud, VisualMesh as PlantMesh, spawn_grass_instances,
@@ -29,7 +28,7 @@ use terrains_generator::{
 };
 
 /// Подсказка об управлении.
-const HELP: &str = "[Ctrl+S] пресеты  ·  [Ctrl+D] дебаг  ·  [V] вид  ·  [R] новый вид  ·  [Shift+R] тот же вид  ·  [Tab] камера";
+const HELP: &str = "Ctrl+S пресеты · R новый seed · Shift+R повтор · Tab камера";
 
 #[derive(Resource)]
 struct SelectedPreset(TerrainPreset, Option<String>);
@@ -238,7 +237,7 @@ fn spawn_info_panel(commands: &mut Commands, asset_server: &AssetServer) {
                 Text::new(""),
                 TextFont {
                     font: font.into(),
-                    font_size: FontSize::Px(15.0),
+                    font_size: FontSize::Px(14.0),
                     ..default()
                 },
                 TextColor(Color::srgb(0.92, 0.95, 0.97)),
@@ -282,53 +281,35 @@ fn update_info(
     ));
 
     if landscape.has_water {
-        let w_lo = landscape
+        let (lo, hi) = landscape
             .water
             .levels
             .iter()
             .flatten()
-            .fold(f32::INFINITY, |acc, &w| acc.min(w));
-        let w_hi = landscape
-            .water
-            .levels
-            .iter()
-            .flatten()
-            .fold(f32::NEG_INFINITY, |acc, &w| acc.max(w));
-        lines.push(format!("Вода: {:.1}…{:.1} м", w_lo, w_hi));
-    } else {
-        lines.push("Вода: нет".to_string());
+            .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), &w| {
+                (lo.min(w), hi.max(w))
+            });
+        let water = if (hi - lo).abs() < 0.05 {
+            format!("{lo:.1}")
+        } else {
+            format!("{lo:.1}…{hi:.1}")
+        };
+        lines
+            .last_mut()
+            .unwrap()
+            .push_str(&format!(" · уровень воды {water} м"));
     }
-
-    lines.push(format!(
-        "Объекты: деревья {} · кусты {} · трава {} · здания {}",
-        scene.trees.len(),
-        scene.bushes.len(),
-        scene.grass.len(),
-        scene.buildings.len()
-    ));
-    lines.push(format!(
-        "Точки: грунт {} · вода {}",
-        landscape.ground_cloud.points.len(),
-        landscape.water_cloud.points.len()
-    ));
-
-    lines.push(format!(
-        "Ландшафт: {} · генерация {:.0} мс",
-        scene.landscape_name,
-        scene.generation_time.as_secs_f64() * 1000.0
-    ));
-    lines.push(String::new());
+    lines.push(scene.summary());
     lines.push(HELP.to_string());
-    lines.push(format!("Режим вида: {}", view_mode.label()));
     lines.push(format!(
-        "Отладка: {}",
+        "V {} · Ctrl+D отладка {}",
+        view_mode.label(),
         if debug_mode.is_enabled() {
             "вкл"
         } else {
             "выкл"
         }
     ));
-
     text.0 = lines.join("\n");
 }
 
@@ -407,46 +388,35 @@ fn build_scene(
         .id();
 
     // Use the existing renderer for soil, water, waterfalls and point clouds.
-    let ground = if scene.sandy_ground {
-        spawn_landscape_with_ground_color(
-            commands,
-            meshes,
-            materials,
-            &scene.landscape,
-            Color::srgb(0.76, 0.67, 0.44),
-        )
+    let base = if scene.sandy_ground {
+        landscapes_generator::GroundMaterial::Sand
     } else {
-        spawn_landscape(commands, meshes, materials, &scene.landscape)
+        scene.landscape.config.material
     };
+    let pavement = match scene.preset {
+        TerrainPreset::CoastalVillage => Color::srgb(0.55, 0.42, 0.29),
+        TerrainPreset::Park | TerrainPreset::LandmarkPark => Color::srgb(0.74, 0.64, 0.48),
+        TerrainPreset::Village | TerrainPreset::Farm => Color::srgb(0.59, 0.47, 0.33),
+        TerrainPreset::ChurchSquare => Color::srgb(0.61, 0.59, 0.55),
+        _ => Color::srgb(0.27, 0.27, 0.28),
+    };
+    let ground = spawn_landscape_with_surface(
+        commands,
+        meshes,
+        materials,
+        &scene.landscape,
+        base.color(),
+        |xy| {
+            let square = scene.preset == TerrainPreset::ChurchSquare && xy.length() <= 18.0;
+            (square
+                || scene
+                    .roads
+                    .iter()
+                    .any(|road| road.distance(xy) <= road.width * 0.5))
+            .then_some(pavement)
+        },
+    );
     commands.entity(root).add_child(ground.root);
-
-    if scene.preset == TerrainPreset::Airfield {
-        let asphalt = materials.add(StandardMaterial {
-            base_color: Color::srgb(0.27, 0.27, 0.28),
-            perceptual_roughness: 0.95,
-            ..default()
-        });
-        for (index, road) in scene.roads.iter().enumerate() {
-            let axis = road.end - road.start;
-            let center = (road.start + road.end) * 0.5;
-            let height = scene.landscape.heightfield.height_at(center.x, center.y);
-            let strip = commands
-                .spawn((
-                    Mesh3d(meshes.add(Plane3d::default().mesh().size(axis.length(), road.width))),
-                    MeshMaterial3d(asphalt.clone()),
-                    Transform::from_xyz(center.x, height + 0.02 + index as f32 * 0.001, -center.y)
-                        .with_rotation(Quat::from_rotation_y(axis.to_angle())),
-                    LandscapeMesh,
-                    Name::new(if index == 0 {
-                        "Взлётная полоса"
-                    } else {
-                        "Рулёжная дорожка"
-                    }),
-                ))
-                .id();
-            commands.entity(root).add_child(strip);
-        }
-    }
 
     for tree in &scene.trees {
         add_plant(

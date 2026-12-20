@@ -1,0 +1,6 @@
+(
+    id: "sloping-waterfall",
+    name: "водопад на склоне",
+    description: "",
+    kind: "sloping-waterfall",
+)

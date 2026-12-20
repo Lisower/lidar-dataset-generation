@@ -1,6 +1,6 @@
 (
     id: "sloping-river",
-    name: "наклонная река",
+    name: "наклонная речка",
     description: "",
     kind: "sloping-river",
 )

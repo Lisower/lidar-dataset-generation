@@ -1,6 +1,7 @@
 (
     seed: (0),
     label: "равнина",
+    material: Earth,
     size_m: 100.0,
     resolution: 0.5,
     base: (

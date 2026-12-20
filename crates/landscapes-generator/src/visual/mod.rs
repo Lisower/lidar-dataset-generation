@@ -44,8 +44,18 @@ pub struct SpawnedLandscape {
     pub entities: Vec<Entity>,
 }
 
-/// Цвет грунта.
-const GROUND_COLOR: Color = Color::srgb(0.42, 0.34, 0.25);
+impl crate::GroundMaterial {
+    pub fn color(self) -> Color {
+        match self {
+            Self::Earth => Color::srgb(0.42, 0.34, 0.25),
+            Self::Sand => Color::srgb(0.80, 0.69, 0.45),
+            Self::Rock => Color::srgb(0.42, 0.43, 0.46),
+            Self::Sandstone => Color::srgb(0.71, 0.42, 0.27),
+            Self::Snow => Color::srgb(0.92, 0.95, 0.99),
+            Self::Ice => Color::srgb(0.57, 0.81, 0.91),
+        }
+    }
+}
 
 /// Спавн ландшафта в мир.
 pub fn spawn_landscape(
@@ -54,7 +64,13 @@ pub fn spawn_landscape(
     materials: &mut Assets<StandardMaterial>,
     landscape: &Landscape,
 ) -> SpawnedLandscape {
-    spawn_landscape_with_ground_color(commands, meshes, materials, landscape, GROUND_COLOR)
+    spawn_landscape_with_ground_color(
+        commands,
+        meshes,
+        materials,
+        landscape,
+        landscape.config.material.color(),
+    )
 }
 
 /// Reuse the existing terrain mesh with a scene-selected soil material.
@@ -64,6 +80,21 @@ pub fn spawn_landscape_with_ground_color(
     materials: &mut Assets<StandardMaterial>,
     landscape: &Landscape,
     ground_color: Color,
+) -> SpawnedLandscape {
+    spawn_landscape_with_surface(commands, meshes, materials, landscape, ground_color, |_| {
+        None
+    })
+}
+
+/// Окрашивание участков существующего рельефа без накладных плоскостей.
+/// Координаты передаются в метрах, цвет None сохраняет базовый материал.
+pub fn spawn_landscape_with_surface(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    landscape: &Landscape,
+    ground_color: Color,
+    paint: impl Fn(Vec2) -> Option<Color>,
 ) -> SpawnedLandscape {
     let mut entities = Vec::new();
 
@@ -79,8 +110,24 @@ pub fn spawn_landscape_with_ground_color(
     entities.push(root);
 
     // --- меш рельефа (визуальный режим) ---
-    let ground_mesh = meshes.add(terrain_mesh(&landscape.heightfield));
-    let ground_material = materials.add(material(ground_color));
+    let mut ground_mesh = terrain_mesh(&landscape.heightfield);
+    let colors: Vec<[f32; 4]> = landscape
+        .heightfield
+        .nodes()
+        .map(|(_, _, p)| {
+            let c = paint(p).unwrap_or(ground_color).to_linear();
+            [c.red, c.green, c.blue, 1.0]
+        })
+        .collect();
+    ground_mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
+    let ground_mesh = meshes.add(ground_mesh);
+    let mut surface = material(Color::WHITE);
+    surface.perceptual_roughness = match landscape.config.material {
+        crate::GroundMaterial::Ice => 0.22,
+        crate::GroundMaterial::Snow => 0.76,
+        _ => 0.93,
+    };
+    let ground_material = materials.add(surface);
     let ground = commands
         .spawn((
             Mesh3d(ground_mesh),

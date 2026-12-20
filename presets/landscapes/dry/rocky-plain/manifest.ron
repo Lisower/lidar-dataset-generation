@@ -1,0 +1,6 @@
+(
+    id: "rocky-plain",
+    name: "каменистая равнина",
+    description: "",
+    kind: "rocky-plain",
+)

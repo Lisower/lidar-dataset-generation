@@ -20,7 +20,10 @@ macro_rules! terrain_presets {
                 Self::ALL.iter().copied().find(|p| p.name() == lower || p.label().to_lowercase() == lower)
                     .or_else(|| match lower.as_str() {
                         "slope" | "склон" => Some(Self::HillSlope), "terraces" | "террасы" => Some(Self::TerracedSlope),
-                        "река" | "речка" => Some(Self::River), "shore" | "побережье" => Some(Self::Coast),
+                        "forest-slope" | "forest-terraces" => Some(Self::Forest),
+                        "conifer-slope" | "conifer-terraces" => Some(Self::ConiferForest),
+                        "woodland-slope" | "woodland-terraces" => Some(Self::Woodland),
+                        "река" => Some(Self::WideRiver), "речка" => Some(Self::River), "shore" | "побережье" => Some(Self::Coast),
                         "town" | "городок" => Some(Self::ApartmentCity),
                         "село" => Some(Self::Village), "избушка" => Some(Self::ForestCabin),
                         "поле" => Some(Self::Field), "лес" => Some(Self::Forest), "пруд" => Some(Self::Pond), "водопад" => Some(Self::Waterfall),
@@ -32,6 +35,39 @@ macro_rules! terrain_presets {
 }
 
 terrain_presets! {
+    Hills => ("hills", "Холмы", Hills, "nature/dry"),
+    Meadows => ("hilly-meadow", "Холмистый луг", Hills, "nature/dry"),
+    BirchGrove => ("birch-grove", "Березняк", Plain, "nature/dry"),
+    PoplarGrove => ("poplar-grove", "Тополиная роща", Plain, "nature/dry"),
+    Savanna => ("savanna", "Саванна", Plain, "nature/dry"),
+    Steppe => ("steppe", "Степь", Plain, "nature/dry"),
+    RockyDesert => ("rocky-desert", "Каменистая пустыня", RockyPlain, "nature/dry"),
+    Canyon => ("canyon", "Пустынный каньон", CanyonLedge, "nature/dry"),
+    DryGorge => ("dry-gorge", "Сухое ущелье", Gorge, "nature/dry"),
+    WetGorge => ("wet-gorge", "Зелёное ущелье с рекой", WetGorge, "nature/water"),
+    WheatField => ("wheat-field", "Пшеничное поле", Plain, "anthropogenic"),
+    Park => ("park", "Парк", Plain, "anthropogenic"),
+    LandmarkPark => ("landmark-park", "Парк с ротондой, пагодой или башней", Plain, "anthropogenic"),
+    ChurchSquare => ("church-square", "Площадь с церковью", Plain, "anthropogenic"),
+    Industrial => ("industrial-zone", "Промзона", Plain, "anthropogenic"),
+    CoastalVillage => ("coastal-village", "Прибрежная деревня", Shore, "anthropogenic"),
+    Lighthouse => ("lighthouse", "Маяк на берегу", Shore, "anthropogenic"),
+    IslandLighthouse => ("island-lighthouse", "Маяк на островке", Island, "anthropogenic"),
+    WideRiver => ("wide-river", "Широкая река", WideRiver, "nature/water"),
+    SlopingWideRiver => ("sloping-wide-river", "Наклонная широкая река", SlopingWideRiver, "nature/water"),
+    MountainStream => ("mountain-stream", "Горная речка", MountainStream, "nature/water"),
+    SlopingWaterfall => ("sloping-waterfall", "Водопад на склоне", SlopingWaterfalls, "nature/water"),
+    Sea => ("sea", "Море", Sea, "nature/water"),
+    Ridge => ("ridge", "Скалистый гребень", Ridge, "nature/dry"),
+    CliffCoast => ("cliff-coast", "Обрывистый берег", CliffCoast, "nature/water"),
+    Quarry => ("quarry", "Карьер", Quarry, "anthropogenic"),
+    RockyPlain => ("rocky-plain", "Каменистая равнина", RockyPlain, "nature/dry"),
+    Rocks => ("rocks", "Скалы", Rocks, "nature/dry"),
+    Saddle => ("saddle", "Седловая точка", Saddle, "nature/dry"),
+    Plateau => ("plateau", "Плато со сторожевой башней", Plateau, "nature/dry"),
+    Snowfield => ("snowfield", "Снежные пустоши", Snowfield, "nature/dry"),
+    Glacier => ("glacier", "Ледник", Glacier, "nature/dry"),
+    GlacierTongue => ("glacier-tongue", "Выступ ледника в море", GlacierTongue, "nature/water"),
     Desert => ("desert", "Ровная пустыня", Desert, "nature/dry"),
     Dunes => ("dunes", "Песчаные дюны", Dunes, "nature/dry"),
     SunflowerField => ("sunflower-field", "Подсолнечное поле", Plain, "anthropogenic"),
@@ -42,15 +78,9 @@ terrain_presets! {
     Field => ("field", "Поле с редкими деревьями", Plain, "nature/dry"),
     OpenField => ("open-field", "Открытое поле", Plain, "nature/dry"),
     Forest => ("forest", "Лиственный лес", Plain, "nature/dry"),
-    ForestSlope => ("forest-slope", "Лиственный лес на склоне", Slope, "nature/dry"),
-    ForestTerraces => ("forest-terraces", "Лиственный лес на террасах", MultiLevel, "nature/dry"),
     ConiferForest => ("conifer-forest", "Хвойный лес", Plain, "nature/dry"),
-    ConiferSlope => ("conifer-slope", "Хвойный лес на склоне", Slope, "nature/dry"),
-    ConiferTerraces => ("conifer-terraces", "Хвойный лес на террасах", MultiLevel, "nature/dry"),
     MixedForest => ("mixed-forest", "Смешанный лес", Plain, "nature/dry"),
     Woodland => ("woodland", "Редколесье", Plain, "nature/dry"),
-    WoodlandSlope => ("woodland-slope", "Редколесье на склоне", Slope, "nature/dry"),
-    WoodlandTerraces => ("woodland-terraces", "Редколесье на террасах", MultiLevel, "nature/dry"),
     HillSlope => ("hill-slope", "Склон без деревьев", Slope, "nature/dry"),
     TerracedSlope => ("terraced-slope", "Террасы без деревьев", MultiLevel, "nature/dry"),
     River => ("river", "Речка с деревьями", River, "nature/water"),
@@ -60,11 +90,11 @@ terrain_presets! {
     Coast => ("coast", "Берег реки или озера", Shore, "nature/water"),
     CoastOpen => ("coast-open", "Берег без деревьев", Shore, "nature/water"),
     Beach => ("beach", "Морской пляж", Shore, "nature/water"),
-    SlopingRiver => ("sloping-river", "Наклонная река", SlopingRiver, "nature/water"),
+    SlopingRiver => ("sloping-river", "Наклонная речка", SlopingRiver, "nature/water"),
     Waterfall => ("waterfall", "Водопад с деревьями", Waterfalls, "nature/water"),
     WaterfallOpen => ("waterfall-open", "Водопад без деревьев", Waterfalls, "nature/water"),
     GarageCooperative => ("garage-cooperative", "Гаражный кооператив", Plain, "anthropogenic"),
-    Farm => ("farm", "Ферма с амбарами", Plain, "anthropogenic"),
+    Farm => ("farm", "Ферма с хозяйственными постройками", Plain, "anthropogenic"),
     Village => ("village", "Деревня", Plain, "anthropogenic"),
     SkyscraperCity => ("skyscraper-city", "Город с небоскрёбами", Plain, "anthropogenic"),
     ApartmentCity => ("apartment-city", "Город с многоэтажками", Plain, "anthropogenic"),
@@ -80,6 +110,8 @@ pub enum Settlement {
     Grid,
     Cabin,
     Airfield,
+    Park,
+    Coastal,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -248,23 +280,25 @@ impl TerrainPresetData {
                 .collect::<Vec<_>>()
         };
         match preset {
-            Desert | Dunes => {
-                data.sandy_ground = true;
-                data.trees = 0;
-                data.bushes = 0;
+            Desert | Dunes | RockyDesert | DryGorge | Canyon => {
+                data.sandy_ground = matches!(preset, Desert | Dunes);
+                data.trees = 5;
+                data.bushes = 12;
+                data.tree_sources = ids(&["cactus-large", "yucca"]);
+                data.bush_sources = ids(&["agave", "cactus-small"]);
                 data.grass = 0;
                 data.grass_settings.density = GrassDensity::None;
             }
-            SunflowerField | CornField => {
+            SunflowerField | CornField | WheatField => {
                 data.trees = 0;
                 data.bushes = 0;
-                data.grass_id = if preset == SunflowerField {
-                    "sunflower"
-                } else {
-                    "corn"
+                data.grass_id = match preset {
+                    SunflowerField => "sunflower",
+                    WheatField => "wheat",
+                    _ => "corn",
                 }
                 .into();
-                data.grass = 1800;
+                data.grass = if preset == WheatField { 7000 } else { 1800 };
                 data.grass_settings.density = GrassDensity::Legacy;
             }
             OakGrove => {
@@ -290,8 +324,7 @@ impl TerrainPresetData {
                 data.trees = 0;
                 data.bushes = 3;
             }
-            Forest | ForestSlope | ForestTerraces | ConiferForest | ConiferSlope
-            | ConiferTerraces | ForestCabin => {
+            Forest | ConiferForest | ForestCabin => {
                 data.trees = 40;
                 data.bushes = 24;
                 data.grass_settings.density = GrassDensity::Dense;
@@ -301,14 +334,14 @@ impl TerrainPresetData {
                 data.trees = 34;
                 data.bushes = 20;
                 data.placement.tree_clearance = 1.0;
-                data.tree_sources = ids(&["deciduous-tree", "pine", "oak"]);
+                data.tree_sources = ids(&["deciduous-tree", "pine", "oak", "birch", "poplar"]);
                 data.grass_settings.density = GrassDensity::Dense;
             }
-            Woodland | WoodlandSlope | WoodlandTerraces => {
+            Woodland => {
                 data.trees = 10;
                 data.placement.tree_clearance = 6.0;
                 data.placement.cluster_probability = 0.35;
-                data.tree_sources = ids(&["deciduous-tree", "pine", "oak"]);
+                data.tree_sources = ids(&["deciduous-tree", "pine", "oak", "birch", "poplar"]);
             }
             HillSlope | TerracedSlope => {
                 data.trees = 0;
@@ -326,8 +359,10 @@ impl TerrainPresetData {
             Farm => {
                 data.trees = 4;
                 data.bushes = 6;
-                data.buildings = 4;
-                data.building_id = "barn".into();
+                data.buildings = 8;
+                data.building_sources =
+                    ids(&["barn", "silo", "water-tower", "well", "hangar", "garage"]);
+                data.building_sources[0].weight = 3.0;
                 data.placement.settlement = Settlement::Village;
                 data.placement.setback = 3.0;
             }
@@ -363,6 +398,10 @@ impl TerrainPresetData {
                 data.building_id = "rectangular".into();
                 data.building_sources =
                     ids(&["rectangular", "l-shaped", "annex", "cabin", "garage"]);
+                if preset == Village {
+                    data.building_sources
+                        .extend(ids(&["barn", "well", "water-tower"]));
+                }
                 data.placement.settlement = if preset == Village {
                     Settlement::Village
                 } else {
@@ -377,7 +416,7 @@ impl TerrainPresetData {
             data.placement.settlement = Settlement::Cabin;
             data.placement.clearing_radius = 15.0;
         }
-        if matches!(preset, ConiferForest | ConiferSlope | ConiferTerraces) {
+        if preset == ConiferForest {
             data.tree_sources = if root.is_some() {
                 vec![PresetSource::group("coniferous")]
             } else {
@@ -386,15 +425,7 @@ impl TerrainPresetData {
         }
         if matches!(
             preset,
-            ConiferForest
-                | ConiferSlope
-                | ConiferTerraces
-                | MixedForest
-                | Woodland
-                | WoodlandSlope
-                | WoodlandTerraces
-                | HillSlope
-                | TerracedSlope
+            ConiferForest | MixedForest | Woodland | HillSlope | TerracedSlope
         ) {
             data.bush_sources = ids(&["bush", "juniper"]);
         }
@@ -436,6 +467,174 @@ impl TerrainPresetData {
             }
             data.grass_settings.density = GrassDensity::Sparse;
             data.grass_settings.min_water_distance = 16.0;
+        }
+        // Выбор рельефа и состава растений независим от потока расстановки.
+        if matches!(
+            preset,
+            Forest
+                | ConiferForest
+                | MixedForest
+                | Woodland
+                | OakGrove
+                | BirchGrove
+                | PoplarGrove
+                | Field
+                | OpenField
+                | Savanna
+                | Steppe
+        ) {
+            data.landscape_sources = ids(&["plain", "gentle-slope", "plain-slope", "multi-level"]);
+        }
+        if matches!(
+            preset,
+            Forest
+                | ForestCabin
+                | Village
+                | ResidentialCity
+                | ApartmentCity
+                | Park
+                | LandmarkPark
+                | ChurchSquare
+        ) {
+            data.tree_sources = ids(&["deciduous-tree", "oak", "birch", "poplar"]);
+        }
+        match preset {
+            Hills | Meadows => {
+                data.trees = if preset == Hills { 12 } else { 2 };
+                data.bushes = if preset == Hills { 8 } else { 3 };
+                data.tree_sources = ids(&["birch", "oak", "pine"]);
+                data.grass_sources = ids(&["yellow-green-grass", "tall-grass"]);
+                if preset == Meadows {
+                    data.grass_settings.density = GrassDensity::Dense;
+                }
+            }
+            BirchGrove | PoplarGrove => {
+                data.trees = 32;
+                data.bushes = 6;
+                data.tree_id = if preset == BirchGrove {
+                    "birch"
+                } else {
+                    "poplar"
+                }
+                .into();
+            }
+            Savanna | Steppe => {
+                data.trees = if preset == Savanna { 5 } else { 0 };
+                data.tree_id = "baobab".into();
+                data.bushes = if preset == Savanna { 8 } else { 2 };
+                data.grass_sources = ids(&["yellow-grass", "yellow-green-grass"]);
+                data.placement.cluster_probability = 0.15;
+                data.placement.tree_clearance = 3.0;
+            }
+            Park | LandmarkPark | ChurchSquare => {
+                let square = preset == ChurchSquare;
+                data.trees = if square { 10 } else { 24 };
+                data.bushes = if square { 4 } else { 18 };
+                data.placement.settlement = Settlement::Park;
+                data.placement.street_width = if square { 5.0 } else { 2.4 };
+                data.placement.clearing_radius = if square { 18.0 } else { 10.0 };
+                data.placement.setback = 0.5;
+                if preset != Park {
+                    data.buildings = 1;
+                    data.building_sources = if square {
+                        ids(&["church"])
+                    } else {
+                        ids(&["rotunda", "pagoda", "tower"])
+                    };
+                }
+                if square {
+                    data.grass_settings.density = GrassDensity::Sparse;
+                }
+            }
+            Industrial => {
+                data.trees = 2;
+                data.bushes = 2;
+                data.tree_id = "poplar".into();
+                data.buildings = 12;
+                data.building_sources = ids(&[
+                    "hangar",
+                    "garage",
+                    "storage-tank",
+                    "cistern",
+                    "water-tower",
+                    "silo",
+                ]);
+                data.placement.settlement = Settlement::Grid;
+                data.placement.street_width = 8.0;
+                data.placement.setback = 1.5;
+                data.grass_settings.density = GrassDensity::Sparse;
+            }
+            CoastalVillage => {
+                data.placement.settlement = Settlement::Coastal;
+                data.placement.setback = 1.0;
+                data.placement.street_width = 4.0;
+                data.buildings = 8;
+                data.building_sources = ids(&["bungalow", "cabin", "rectangular", "well"]);
+                data.building_sources[0].weight = 4.0;
+                data.tree_sources = ids(&["palm", "palm-coconuts"]);
+                data.trees = 10;
+                data.bushes = 6;
+                data.sandy_ground = true;
+                data.grass_settings.density = GrassDensity::Sparse;
+            }
+            Lighthouse | IslandLighthouse => {
+                data.buildings = 1;
+                let mut beacon = PresetSource::preset("lighthouse");
+                beacon.max_water_distance = Some(if preset == Lighthouse { 18.0 } else { 30.0 });
+                data.building_sources = vec![beacon];
+                data.placement.setback = 0.8;
+                if preset == IslandLighthouse {
+                    data.placement.settlement = Settlement::Cabin;
+                }
+                data.trees = 0;
+                data.bushes = 5;
+                data.bush_id = "juniper".into();
+                data.grass_settings.density = GrassDensity::Sparse;
+            }
+            Sea | Glacier | GlacierTongue | Snowfield => {
+                data.trees = 0;
+                data.bushes = 0;
+                data.grass = 0;
+                data.grass_settings.density = GrassDensity::None;
+                data.tree_sources.clear();
+                data.bush_sources.clear();
+                data.tree_id.clear();
+                data.bush_id.clear();
+                data.grass_id.clear();
+            }
+            Quarry => {
+                data.trees = 0;
+                data.bushes = 3;
+                data.buildings = 3;
+                data.building_sources = ids(&["cistern", "hangar", "garage"]);
+                data.grass_settings.density = GrassDensity::Sparse;
+            }
+            Ridge | Rocks | RockyPlain | CliffCoast | Saddle | Plateau | MountainStream
+            | SlopingWaterfall => {
+                data.trees = if preset == RockyPlain { 2 } else { 7 };
+                data.bushes = 7;
+                data.tree_sources = ids(&["fir", "pine", "spruce"]);
+                data.bush_sources = ids(&["juniper"]);
+                data.grass_id = "sparse-grass".into();
+                data.grass_settings.density = GrassDensity::Sparse;
+                if preset == Plateau {
+                    data.buildings = 1;
+                    data.building_id = "tower".into();
+                    data.placement.settlement = Settlement::Cabin;
+                }
+            }
+            WideRiver | SlopingWideRiver => {
+                data.trees = 6;
+                data.bushes = 4;
+                data.tree_sources = ids(&["willow", "poplar"]);
+                data.grass_settings.density = GrassDensity::Sparse;
+            }
+            WetGorge => {
+                data.tree_sources = ids(&["willow", "birch", "pine"]);
+                data.bush_sources = ids(&["bush", "juniper"]);
+                data.grass_sources = ids(&["sparse-grass", "tall-grass"]);
+            }
+            _ => {}
         }
         data
     }

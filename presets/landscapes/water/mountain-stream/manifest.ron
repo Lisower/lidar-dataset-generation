@@ -1,0 +1,6 @@
+(
+    id: "mountain-stream",
+    name: "горная речка",
+    description: "",
+    kind: "mountain-stream",
+)

@@ -1,0 +1,22 @@
+(
+    seed: (0),
+    label: "море",
+    material: Sand,
+    size_m: 100.0,
+    resolution: 0.5,
+    base: (
+        z0: -9.274233,
+        gx: 0.0,
+        gy: 0.0,
+    ),
+    water_level: Some(0.0),
+    features: [],
+    noise: (
+        octaves: 6,
+        frequency: 0.05055461,
+        lacunarity: 2.0,
+        persistence: 0.5,
+        amplitude: 1.678131,
+    ),
+    point_jitter: 0.03,
+)

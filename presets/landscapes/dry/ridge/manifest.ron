@@ -1,0 +1,6 @@
+(
+    id: "ridge",
+    name: "скалистый гребень",
+    description: "",
+    kind: "ridge",
+)

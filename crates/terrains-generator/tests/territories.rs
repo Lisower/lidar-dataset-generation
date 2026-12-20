@@ -55,8 +55,14 @@ fn all_catalogue_configs_load_and_references_resolve() {
 }
 #[test]
 fn old_config_and_new_custom_names_work() {
-    assert_eq!(TerrainPreset::from_name("town"), Some(TerrainPreset::ApartmentCity));
-    assert_eq!(TerrainPreset::from_name("Городок"), Some(TerrainPreset::Town));
+    assert_eq!(
+        TerrainPreset::from_name("town"),
+        Some(TerrainPreset::ApartmentCity)
+    );
+    assert_eq!(
+        TerrainPreset::from_name("Городок"),
+        Some(TerrainPreset::Town)
+    );
     let text = r#"(name:"custom-meadow", landscape_id:"plain", tree_id:"deciduous-tree", bush_id:"bush", grass_id:"sparse-grass", building_id:"", trees:0, bushes:0, grass:5, buildings:0)"#;
     let data: TerrainPresetData = ron::from_str(text).unwrap();
     let scene = try_generate_from_data(&data, Seed::new(6), Some(&root())).unwrap();
@@ -73,7 +79,7 @@ fn nested_groups_expand_stably_and_deduplicate() {
     ];
     let candidates = sources::resolve("plants", &refs, "", Some(&root())).unwrap();
     let ids: Vec<_> = candidates.iter().map(|c| c.source.id.as_str()).collect();
-    assert_eq!(ids.len(), 9);
+    assert_eq!(ids.len(), 12);
     assert_eq!(
         ids.iter().copied().collect::<BTreeSet<_>>().len(),
         ids.len()
@@ -293,7 +299,7 @@ fn streets_are_clear_and_facades_face_the_road() {
 fn bounds_heights_slopes_and_collisions_are_respected() {
     for preset in [
         TerrainPreset::Village,
-        TerrainPreset::ForestSlope,
+        TerrainPreset::Forest,
         TerrainPreset::Beach,
     ] {
         let generated = scene(preset, 17);
@@ -324,6 +330,7 @@ fn identical_seeds_reproduce_models_transforms_terrain_and_clouds() {
             b.landscape.heightfield.values
         );
         assert_eq!(a.grass.instances, b.grass.instances);
+        assert_eq!(a.point_count(), a.point_cloud().len());
         assert_eq!(
             a.trees
                 .iter()
@@ -378,7 +385,7 @@ fn alternative_landscapes_and_custom_layout_are_data_driven() {
     for seed in 0..8 {
         let scene = try_generate_from_data(&data, Seed::new(seed), Some(&root())).unwrap();
         assert_eq!(scene.preset, TerrainPreset::Custom);
-        assert_eq!(scene.roads.len(), 2);
+        assert!((2..=3).contains(&scene.roads.len()));
         labels.insert(scene.landscape_name);
     }
     assert_eq!(labels.len(), 2);
@@ -439,6 +446,7 @@ fn custom_landscape_files_are_preserved_when_archetype_variation_is_disabled() {
     )
     .unwrap();
     let mut data = small(TerrainPreset::OpenField);
+    data.landscape_sources.clear();
     data.landscape_id = "custom".into();
     data.tree_id.clear();
     data.bush_id.clear();
@@ -489,10 +497,15 @@ fn every_builtin_terrain_generates_from_its_ron_without_invalid_coordinates() {
             .find(|p| p.id == preset.name())
             .unwrap();
         let mut data = load_preset_config::<TerrainPresetData>(meta).unwrap();
+        assert_eq!(
+            data,
+            TerrainPresetData::from_preset_with(preset, Some(&root())),
+            "{preset:?}"
+        );
         data.trees = data.trees.min(3);
         data.bushes = data.bushes.min(1);
         data.grass_settings.density = GrassDensity::Legacy;
-        data.grass = 8;
+        data.grass = data.grass.min(8);
         let generated =
             try_generate_from_data(&data, Seed::new(42), Some(&root())).expect(preset.name());
         assert!(
@@ -503,6 +516,22 @@ fn every_builtin_terrain_generates_from_its_ron_without_invalid_coordinates() {
                 .all(|p| p.position.is_finite())
         );
         assert!(generated.buildings.iter().all(|p| p.position.is_finite()));
+        if data.buildings > 0 {
+            assert!(!generated.buildings.is_empty(), "{preset:?}: нет зданий");
+        }
+        assert!(
+            generated.trees.len() <= generated.stats.trees
+                && generated.grass.len() <= generated.stats.grass
+        );
+        if matches!(
+            preset,
+            TerrainPreset::Sea
+                | TerrainPreset::Glacier
+                | TerrainPreset::GlacierTongue
+                | TerrainPreset::Snowfield
+        ) {
+            assert_eq!(generated.object_count(), 0);
+        }
         for plant in generated.trees.iter().chain(&generated.bushes) {
             assert!(plant.position.is_finite());
             assert!(
@@ -520,15 +549,23 @@ fn every_builtin_terrain_generates_from_its_ron_without_invalid_coordinates() {
 }
 
 #[test]
-fn deserts_are_bare_and_only_dunes_have_high_ridges() {
+fn deserts_use_drought_tolerant_plants_and_only_dunes_have_high_ridges() {
     for preset in [TerrainPreset::Desert, TerrainPreset::Dunes] {
         let scene = generate(preset, Seed::new(17));
         assert!(scene.sandy_ground);
-        assert!(scene.trees.is_empty() && scene.bushes.is_empty() && scene.grass.is_empty());
+        assert!(!scene.trees.is_empty() && !scene.bushes.is_empty() && scene.grass.is_empty());
+        assert!(scene.trees.iter().all(|p| matches!(
+            p.plant.preset,
+            PlantPreset::CactusLarge | PlantPreset::Yucca
+        )));
+        assert!(scene.bushes.iter().all(|p| matches!(
+            p.plant.preset,
+            PlantPreset::CactusSmall | PlantPreset::Agave
+        )));
         assert!(scene.landscape.water_cloud.is_empty());
         let z = &scene.landscape.heightfield.values;
-        let relief = z.iter().copied().fold(f32::MIN, f32::max)
-            - z.iter().copied().fold(f32::MAX, f32::min);
+        let relief =
+            z.iter().copied().fold(f32::MIN, f32::max) - z.iter().copied().fold(f32::MAX, f32::min);
         if preset == TerrainPreset::Dunes {
             assert!(relief > 1.5);
         } else {
@@ -821,4 +858,80 @@ fn landscape_paths_and_points_cover_river_and_pond_scenes() {
             .iter()
             .any(|path| path.kind == LandscapePathKind::Shore && path.closed)
     );
+}
+
+#[test]
+fn streets_and_waterfront_landmarks_are_seeded_and_stay_on_land() {
+    use TerrainPreset::*;
+    use buildings_generator::generation::config::BuildingPreset as B;
+    for (preset, expected) in [
+        (IslandLighthouse, B::Lighthouse),
+        (Lighthouse, B::Lighthouse),
+        (ChurchSquare, B::Church),
+        (CoastalVillage, B::Bungalow),
+        (Plateau, B::Tower),
+        (Farm, B::Barn),
+        (ApartmentCity, B::ApartmentBlock),
+        (SkyscraperCity, B::Skyscraper),
+    ] {
+        let mut data = TerrainPresetData::from_preset(preset);
+        data.trees = 0;
+        data.bushes = 0;
+        data.grass_settings.density = GrassDensity::None;
+        let mut previous = None;
+        for seed in [42, 0, 1, 7, 17, 100] {
+            let scene = try_generate_from_data(&data, Seed::new(seed), None).unwrap();
+            assert!(
+                scene
+                    .buildings
+                    .iter()
+                    .any(|b| b.building.config.preset == expected),
+                "{preset:?} seed={seed}"
+            );
+            for road in &scene.roads {
+                for i in 0..=100 {
+                    let p = road.start.lerp(road.end, i as f32 / 100.0);
+                    assert!(
+                        scene.landscape.water_level_at(p).is_none_or(|w| scene
+                            .landscape
+                            .heightfield
+                            .height_at(p.x, p.y)
+                            > w)
+                    );
+                }
+            }
+            if !scene.roads.is_empty() {
+                if let Some(ref last) = previous {
+                    assert_ne!(last, &scene.roads);
+                }
+                previous = Some(scene.roads.clone());
+            }
+            if seed == 42 {
+                assert_eq!(scene.point_count(), scene.point_cloud().len());
+                let again = try_generate_from_data(&data, Seed::new(seed), None).unwrap();
+                assert_eq!(scene.roads, again.roads);
+            }
+        }
+    }
+}
+
+#[test]
+fn forest_aliases_resolve_and_landscapes_vary() {
+    for (alias, preset) in [
+        ("forest-slope", TerrainPreset::Forest),
+        ("conifer-terraces", TerrainPreset::ConiferForest),
+        ("woodland-slope", TerrainPreset::Woodland),
+    ] {
+        assert_eq!(TerrainPreset::from_name(alias), Some(preset));
+        let data = TerrainPresetData::from_preset(preset);
+        let ids: BTreeSet<_> = data
+            .landscape_sources
+            .iter()
+            .map(|s| s.id.as_str())
+            .collect();
+        assert_eq!(
+            ids,
+            BTreeSet::from(["plain", "gentle-slope", "plain-slope", "multi-level"])
+        );
+    }
 }

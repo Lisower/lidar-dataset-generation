@@ -1,0 +1,6 @@
+(
+    id: "island",
+    name: "островок",
+    description: "",
+    kind: "island",
+)
