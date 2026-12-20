@@ -24,28 +24,20 @@ fn presets_root() -> PathBuf {
 /// Путь каталога пресета относительно `presets/landscapes`: группа `water`
 /// (водные) либо `dry` (сухие) + id.
 fn preset_rel(preset: LandscapePreset) -> String {
-    let group = match preset {
-        LandscapePreset::River
-        | LandscapePreset::Pond
-        | LandscapePreset::Shore
-        | LandscapePreset::SlopingRiver
-        | LandscapePreset::Waterfalls => "water",
-        LandscapePreset::Plain
-        | LandscapePreset::Slope
-        | LandscapePreset::PlainSlope
-        | LandscapePreset::MultiLevel
-        | LandscapePreset::CanyonLedge
-        | LandscapePreset::Gorge
-        | LandscapePreset::Hills
-        | LandscapePreset::Desert
-        | LandscapePreset::Dunes => "dry",
-    };
+    let group = if preset.has_water() { "water" } else { "dry" };
     format!("{group}/{}", preset.kind())
 }
 
 /// Записать один пресет категории (в манифест добавляется `kind` — тег,
 /// по которому программы находят пресет независимо от имени папки).
-fn write_preset(category: &str, rel: &str, name: &str, description: &str, kind: &str, config: &str) {
+fn write_preset(
+    category: &str,
+    rel: &str,
+    name: &str,
+    description: &str,
+    kind: &str,
+    config: &str,
+) {
     let dir = presets_root().join(category).join(rel);
     fs::create_dir_all(&dir).expect("create preset dir");
     let manifest = format!(

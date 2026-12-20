@@ -1,0 +1,6 @@
+(
+    id: "gentle-slope",
+    name: "пологий склон",
+    description: "",
+    kind: "gentle-slope",
+)

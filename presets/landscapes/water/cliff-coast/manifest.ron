@@ -1,0 +1,6 @@
+(
+    id: "cliff-coast",
+    name: "обрывистый берег",
+    description: "",
+    kind: "cliff-coast",
+)

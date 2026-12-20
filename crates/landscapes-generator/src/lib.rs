@@ -20,9 +20,9 @@ pub mod visual;
 mod tests;
 
 pub use generation::{
-    BasePlane, Curve, Heightfield, Landscape, LandscapeConfig, LandscapePath, LandscapePathKind,
-    LandscapePoint, LandscapePointKind, LandscapePreset, Longitudinal, NoiseSampler, Profile,
-    TerrainNoise, resolve,
+    BasePlane, Curve, GroundMaterial, Heightfield, Landscape, LandscapeConfig, LandscapePath,
+    LandscapePathKind, LandscapePoint, LandscapePointKind, LandscapePreset, Longitudinal,
+    NoiseSampler, Profile, TerrainNoise, resolve,
 };
 pub use plugin::LandscapePlugin;
 pub use visual::{LandscapeRoot, PointCloudEntity, VisualMesh, WaterMesh};

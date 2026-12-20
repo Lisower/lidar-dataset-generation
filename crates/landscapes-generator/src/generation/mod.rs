@@ -29,20 +29,18 @@ pub mod config;
 pub mod curve;
 pub mod erosion;
 pub mod features;
-pub mod landscape;
 pub mod landmarks;
+pub mod landscape;
 pub mod noise;
 pub mod preset;
 pub mod profile;
 
-pub use config::{BasePlane, LandscapeConfig, Longitudinal, TerrainNoise};
-pub use curve::{warped_contour, winding_path, Curve, Nearest};
+pub use config::{BasePlane, GroundMaterial, LandscapeConfig, Longitudinal, TerrainNoise};
+pub use curve::{Curve, Nearest, warped_contour, winding_path};
 pub use features::{BowlFeature, ChannelFeature, StepFeature, TerrainFeature};
+pub use landmarks::{LandscapePath, LandscapePathKind, LandscapePoint, LandscapePointKind};
 pub use landscape::{
-    channel_falls_curtains, falls_clear_offset, FallsCurtain, Heightfield, Landscape, WaterField,
-};
-pub use landmarks::{
-    LandscapePath, LandscapePathKind, LandscapePoint, LandscapePointKind,
+    FallsCurtain, Heightfield, Landscape, WaterField, channel_falls_curtains, falls_clear_offset,
 };
 pub use noise::NoiseSampler;
 pub use preset::{LandscapePreset, resolve};

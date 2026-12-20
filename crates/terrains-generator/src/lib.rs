@@ -8,6 +8,7 @@ pub mod placement;
 pub mod preset;
 pub mod scene;
 pub mod sources;
+mod streets;
 
 pub use landmarks::{
     RoadPath, SceneObjectKind, SceneObjectPose, TerrainPointKind, TerrainPointOfInterest,
@@ -15,6 +16,6 @@ pub use landmarks::{
 pub use placement::{PlacedObject, PlacementMap, PlacementRules};
 pub use preset::{TerrainPreset, TerrainPresetData};
 pub use scene::{
-    PlacedBuilding, RoadCorridor, TerrainScene, generate, generate_from_data,
+    GenerationStats, PlacedBuilding, RoadCorridor, TerrainScene, generate, generate_from_data,
     try_generate_from_data,
 };

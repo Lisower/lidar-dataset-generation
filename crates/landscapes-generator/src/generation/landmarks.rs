@@ -202,7 +202,7 @@ impl Landscape {
                     {
                         for pair in nodes.windows(2) {
                             let drop = pair[0].y - pair[1].y;
-                            if drop > 0.8 {
+                            if drop > 0.8 && pair[1].x - pair[0].x <= 0.05 {
                                 let t = ((pair[0].x + pair[1].x) * 0.5).clamp(0.0, 1.0);
                                 let xy = channel.curve.point_at(t);
                                 let z = channel.water.water(t);
@@ -329,7 +329,11 @@ impl Landscape {
                 }
                 TerrainFeature::Step(step) => {
                     let ridge = step_is_ridge(step);
-                    let shore = !ridge && step_is_dip(step) && self.config.water_level.is_some();
+                    let shore = !ridge
+                        && self.config.water_level.is_some_and(|w| {
+                            step_is_dip(step)
+                                || (self.config.base.z0 + step.profile.eval(0.0) - w).abs() < 0.01
+                        });
                     let water = if shore { self.config.water_level } else { None };
                     let points: Vec<Vec3> = step
                         .curve
@@ -349,7 +353,7 @@ impl Landscape {
                             LandscapePathKind::Ledge
                         },
                         points,
-                        closed: false,
+                        closed: step.curve.closed,
                         width: 0.0,
                         water: shore,
                         feature: Some(feature_index),
@@ -414,7 +418,7 @@ fn channel_is_canyon(channel: &super::features::ChannelFeature) -> bool {
 
 fn step_is_ridge(step: &super::features::StepFeature) -> bool {
     let center = step.profile.eval(0.0);
-    center > step.profile.eval(-12.0) + 0.15 && center > step.profile.eval(12.0) + 0.15
+    center > step.profile.eval(-12.0) + 0.05 && center > step.profile.eval(12.0) + 0.05
 }
 
 fn step_is_dip(step: &super::features::StepFeature) -> bool {
@@ -539,7 +543,11 @@ mod tests {
             .iter()
             .filter(|point| point.kind == LandscapePointKind::Hilltop)
             .count();
-        assert!(ridge_count >= 2, "холмы должны дать гряды");
+        assert_eq!(
+            ridge_count,
+            config.features.len(),
+            "каждый холм должен дать гряду"
+        );
         assert_eq!(hilltops, ridge_count);
     }
 

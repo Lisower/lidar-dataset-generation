@@ -1,0 +1,6 @@
+(
+    id: "plateau",
+    name: "плато",
+    description: "",
+    kind: "plateau",
+)

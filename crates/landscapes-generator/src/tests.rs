@@ -98,10 +98,10 @@ fn no_ground_points_under_water() {
         let half = landscape.heightfield.size_m * 0.5;
         let tol = landscape.config.point_jitter + 1e-2;
         for pt in &landscape.ground_cloud.points {
-            let i = ((((pt.position.x + half) / step).round() as isize)
-                .clamp(0, n as isize - 1)) as usize;
-            let j = ((((pt.position.y + half) / step).round() as isize)
-                .clamp(0, n as isize - 1)) as usize;
+            let i = ((((pt.position.x + half) / step).round() as isize).clamp(0, n as isize - 1))
+                as usize;
+            let j = ((((pt.position.y + half) / step).round() as isize).clamp(0, n as isize - 1))
+                as usize;
             if let Some(w) = landscape.water.levels[j * n + i] {
                 assert!(
                     pt.position.z >= w - tol,
@@ -142,21 +142,14 @@ fn water_presence_matches_preset() {
     }
 }
 
-/// Ущелье умеет быть и с водой, и сухим (в зависимости от seed).
 #[test]
-fn gorge_can_be_dry_or_with_water() {
-    let mut with_water = false;
-    let mut dry = false;
-    for seed in 0..24u64 {
-        let landscape = generate(&resolve(LandscapePreset::Gorge, Seed::new(seed)));
-        if landscape.has_water {
-            with_water = true;
-        } else {
-            dry = true;
+fn gorge_water_is_selected_explicitly() {
+    for seed in 0..8 {
+        for preset in [LandscapePreset::Gorge, LandscapePreset::WetGorge] {
+            let land = generate(&resolve(preset, Seed::new(seed)));
+            assert_eq!(land.has_water, preset == LandscapePreset::WetGorge);
         }
     }
-    assert!(with_water, "ущелье должно уметь быть с водой");
-    assert!(dry, "ущелье должно уметь быть сухим");
 }
 
 /// Пресеты с руслом (речка, ущелье, водопады) дают больше воды, чем один
@@ -293,5 +286,96 @@ fn assets_dir_points_at_crate_fonts() {
         "assets",
         None,
     );
-    assert!(dir.join("fonts/Roboto-Regular.ttf").is_file(), "{}", dir.display());
+    assert!(
+        dir.join("fonts/Roboto-Regular.ttf").is_file(),
+        "{}",
+        dir.display()
+    );
+}
+
+#[test]
+fn coast_has_one_waterline_per_cross_section() {
+    for seed in 0..12 {
+        let cfg = resolve(LandscapePreset::Shore, Seed::new(seed));
+        let land = generate(&cfg);
+        let crate::generation::TerrainFeature::Step(step) = &cfg.features[0] else {
+            panic!()
+        };
+        let along_x = step.curve.points[0].x.abs() > 50.0;
+        let n = land.heightfield.n;
+        for i in 0..n {
+            let wet =
+                |j: usize| land.water.levels[if along_x { j * n + i } else { i * n + j }].is_some();
+            assert_eq!(
+                (1..n).filter(|&j| wet(j) != wet(j - 1)).count(),
+                1,
+                "seed {seed}, section {i}"
+            );
+        }
+    }
+}
+
+#[test]
+fn large_rivers_sea_island_and_falls_have_expected_coverage() {
+    use LandscapePreset::*;
+    for seed in 0..5 {
+        for p in [
+            WideRiver,
+            SlopingWideRiver,
+            Sea,
+            Island,
+            GlacierTongue,
+            SlopingWaterfalls,
+        ] {
+            let land = generate(&resolve(p, Seed::new(seed)));
+            let fraction =
+                land.water.levels.iter().flatten().count() as f32 / grid_cells(&land) as f32;
+            match p {
+                WideRiver | SlopingWideRiver => {
+                    assert!((0.69..=0.91).contains(&fraction), "{p:?} {fraction}")
+                }
+                Sea => assert_eq!(fraction, 1.0),
+                Island => assert!((0.78..0.97).contains(&fraction)),
+                GlacierTongue => assert!((0.1..0.9).contains(&fraction)),
+                SlopingWaterfalls => assert!(!land.water_walls.is_empty()),
+                _ => unreachable!(),
+            }
+        }
+    }
+}
+
+#[test]
+fn ponds_can_have_an_inlet_or_stand_alone() {
+    let count = (0..32)
+        .filter(|&seed| {
+            resolve(LandscapePreset::Pond, Seed::new(seed))
+                .features
+                .len()
+                == 2
+        })
+        .count();
+    assert!((1..32).contains(&count));
+}
+
+#[test]
+fn shipped_landscapes_match_their_archetypes_and_water_groups() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../presets");
+    let store = generation_core::presets::PresetStore::discover("landscapes", &root);
+    for preset in LandscapePreset::ALL {
+        let meta = store
+            .presets
+            .iter()
+            .find(|m| m.id == preset.kind())
+            .expect(preset.kind());
+        assert_eq!(LandscapePreset::from_kind(&meta.kind), Some(preset));
+        let cfg =
+            generation_core::presets::load_preset_config::<crate::LandscapeConfig>(meta).unwrap();
+        let resolved = resolve(preset, Seed::new(0));
+        assert_eq!(
+            ron::to_string(&cfg).unwrap(),
+            ron::to_string(&resolved).unwrap(),
+            "{preset:?}"
+        );
+        assert_eq!(generate(&cfg).has_water, preset.has_water(), "{preset:?}");
+    }
 }

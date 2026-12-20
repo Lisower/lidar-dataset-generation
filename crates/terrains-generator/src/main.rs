@@ -87,17 +87,7 @@ fn main() {
                     eprintln!("{error}");
                     std::process::exit(2)
                 });
-        println!(
-            "{} · seed {} · деревья {} · кусты {} · трава {} (вариантов {}) · здания {} · генерация {:.1} мс",
-            name,
-            seed,
-            scene.trees.len(),
-            scene.bushes.len(),
-            scene.grass.len(),
-            scene.grass.variants.len(),
-            scene.buildings.len(),
-            scene.generation_time.as_secs_f64() * 1000.0
-        );
+        println!("{} · seed {}\n{}", name, seed, scene.summary());
         if let Some(path) = output {
             generation_core::point_clouds::export::write_xyz(&scene.point_cloud(), path)
                 .unwrap_or_else(|error| {

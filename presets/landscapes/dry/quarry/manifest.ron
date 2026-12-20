@@ -1,0 +1,6 @@
+(
+    id: "quarry",
+    name: "карьер",
+    description: "",
+    kind: "quarry",
+)

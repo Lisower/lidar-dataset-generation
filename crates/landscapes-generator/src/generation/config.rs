@@ -25,7 +25,11 @@ pub struct BasePlane {
 impl BasePlane {
     /// Плоскость без наклона.
     pub const fn flat(z0: f32) -> Self {
-        Self { z0, gx: 0.0, gy: 0.0 }
+        Self {
+            z0,
+            gx: 0.0,
+            gy: 0.0,
+        }
     }
 
     /// Высота плоскости в точке `p`.
@@ -100,6 +104,18 @@ impl Longitudinal {
     }
 }
 
+/// Материал видимой поверхности. Класс точек грунта не меняется.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum GroundMaterial {
+    #[default]
+    Earth,
+    Sand,
+    Rock,
+    Sandstone,
+    Snow,
+    Ice,
+}
+
 /// Конфигурация генерации ландшафта.
 ///
 /// Пресеты хранятся как сериализованные [`LandscapeConfig`] в `config.ron`
@@ -111,6 +127,8 @@ pub struct LandscapeConfig {
     pub seed: Seed,
     /// Имя пресета (для панели информации и логов).
     pub label: String,
+    #[serde(default)]
+    pub material: GroundMaterial,
     /// Размер квадратной карты, м (по умолчанию 100).
     pub size_m: f32,
     /// Шаг сетки рельефа, м (0.5 — хорошее разрешение для 100×100).
@@ -135,6 +153,7 @@ impl Default for LandscapeConfig {
         Self {
             seed: Seed::default(),
             label: String::new(),
+            material: GroundMaterial::Earth,
             size_m: 100.0,
             resolution: 0.5,
             base: BasePlane::flat(4.0),

@@ -1,0 +1,6 @@
+(
+    id: "saddle",
+    name: "седловая точка",
+    description: "",
+    kind: "saddle",
+)

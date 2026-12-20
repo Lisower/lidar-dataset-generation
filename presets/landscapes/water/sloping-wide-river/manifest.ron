@@ -1,0 +1,6 @@
+(
+    id: "sloping-wide-river",
+    name: "наклонная широкая река",
+    description: "",
+    kind: "sloping-wide-river",
+)

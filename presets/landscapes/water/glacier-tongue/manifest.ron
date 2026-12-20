@@ -1,0 +1,6 @@
+(
+    id: "glacier-tongue",
+    name: "выступ ледника в море",
+    description: "",
+    kind: "glacier-tongue",
+)

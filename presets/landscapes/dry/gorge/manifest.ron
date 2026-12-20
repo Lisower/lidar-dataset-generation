@@ -1,6 +1,6 @@
 (
     id: "gorge",
-    name: "ущелье",
+    name: "сухое ущелье",
     description: "",
     kind: "gorge",
 )

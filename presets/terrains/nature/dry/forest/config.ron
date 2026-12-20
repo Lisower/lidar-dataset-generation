@@ -6,8 +6,66 @@
     bush_id: "bush",
     grass_id: "tall-grass",
     building_id: "",
-    landscape_sources: [],
-    tree_sources: [],
+    landscape_sources: [
+        (
+            id: "plain",
+            group: false,
+            weight: 1.0,
+            min_water_distance: 0.0,
+            max_water_distance: None,
+        ),
+        (
+            id: "gentle-slope",
+            group: false,
+            weight: 1.0,
+            min_water_distance: 0.0,
+            max_water_distance: None,
+        ),
+        (
+            id: "plain-slope",
+            group: false,
+            weight: 1.0,
+            min_water_distance: 0.0,
+            max_water_distance: None,
+        ),
+        (
+            id: "multi-level",
+            group: false,
+            weight: 1.0,
+            min_water_distance: 0.0,
+            max_water_distance: None,
+        ),
+    ],
+    tree_sources: [
+        (
+            id: "deciduous-tree",
+            group: false,
+            weight: 1.0,
+            min_water_distance: 0.0,
+            max_water_distance: None,
+        ),
+        (
+            id: "oak",
+            group: false,
+            weight: 1.0,
+            min_water_distance: 0.0,
+            max_water_distance: None,
+        ),
+        (
+            id: "birch",
+            group: false,
+            weight: 1.0,
+            min_water_distance: 0.0,
+            max_water_distance: None,
+        ),
+        (
+            id: "poplar",
+            group: false,
+            weight: 1.0,
+            min_water_distance: 0.0,
+            max_water_distance: None,
+        ),
+    ],
     bush_sources: [],
     grass_sources: [
         (

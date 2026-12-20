@@ -39,7 +39,11 @@ pub struct StepFeature {
 impl StepFeature {
     /// Смещение высоты в точке `p`.
     pub fn offset(&self, p: Vec2) -> f32 {
-        let d = self.curve.signed_distance(p);
+        let d = if self.curve.closed {
+            self.curve.signed_distance_closed(p)
+        } else {
+            self.curve.signed_distance(p)
+        };
         self.profile.eval(d)
     }
 }
