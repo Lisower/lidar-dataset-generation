@@ -594,3 +594,113 @@ fn assets_dir_points_at_buildings_fonts() {
         dir.display()
     );
 }
+
+#[test]
+fn ray_materials_gaps_and_multipath() {
+    let surfaces = |z, class| wall(z).into_iter().map(move |v| Surface::new(v, class));
+    let scene = ScanScene::from_surfaces(
+        default(),
+        surfaces(1., PointClass::Vegetation)
+            .map(|mut s| {
+                s.foliage = true;
+                s
+            })
+            .chain(surfaces(0., PointClass::Ground))
+            .collect(),
+    );
+    let beam = Sampling {
+        rays: true,
+        ray_budget: 1,
+        transmission: 0.,
+        ..default()
+    };
+    let shot = |mode| {
+        scene
+            .measure(front(), &config(), Seed(1), mode)
+            .unwrap()
+            .cloud
+    };
+    assert_eq!(shot(beam).points[0].class, PointClass::Vegetation);
+    assert_eq!(
+        shot(Sampling {
+            transmission: 1.,
+            ..beam
+        })
+        .points[0]
+            .class,
+        PointClass::Ground
+    );
+    let mirror = ScanScene::from_surfaces(
+        default(),
+        surfaces(0., PointClass::Water)
+            .chain(surfaces(7., PointClass::Building))
+            .collect(),
+    );
+    let noisy = ScannerConfig {
+        noise_probability: 1.,
+        ..config()
+    };
+    let ghost = mirror
+        .measure(
+            front(),
+            &noisy,
+            Seed(2),
+            Sampling {
+                reflection: 1.,
+                ..beam
+            },
+        )
+        .unwrap();
+    assert_eq!(ghost.cloud.len(), 2);
+    assert!((ghost.cloud.points[1].position.z + 7.).abs() < 0.001);
+    let scattering = mirror
+        .measure(
+            front(),
+            &noisy,
+            Seed(2),
+            Sampling {
+                scatter: 1.,
+                ..beam
+            },
+        )
+        .unwrap();
+    assert!((0.0..5.).contains(&scattering.cloud.points[1].position.z));
+}
+
+#[test]
+fn full_sphere_looks_back_and_paths_clear_roofs() {
+    use trajectory::{SceneBounds, TrajectoryKind};
+    let scene = ScanScene::new(cloud(&[Vec3::ZERO, Vec3::Z * 7.]), vec![]);
+    let f = scene
+        .measure(
+            front(),
+            &config(),
+            Seed(3),
+            Sampling {
+                sphere: true,
+                ..default()
+            },
+        )
+        .unwrap();
+    assert_eq!(f.source_indices, vec![0, 1]);
+    let bounds = SceneBounds {
+        min: Vec3::ZERO,
+        max: Vec3::new(50., 130., 50.),
+    };
+    for kind in [
+        TrajectoryKind::Polyline,
+        TrajectoryKind::Bezier,
+        TrajectoryKind::Line,
+        TrajectoryKind::Orbit,
+        TrajectoryKind::Stations,
+    ] {
+        let path = bounds.randomized(kind, 14, Seed(4));
+        let fixed = bounds.plan(&path, &config(), true);
+        for &pose in &path {
+            assert!(pose.position.y > 130.);
+            let c = bounds.for_frame(pose, &fixed, Some(4.), path.len());
+            assert_eq!(c.vertical_fov, fixed.vertical_fov);
+            assert!((c.sample_step * pose.position.distance(bounds.center()) - 5.).abs() < 0.001);
+        }
+    }
+}

@@ -1,90 +1,25 @@
 import { flushPromises, mount } from "@vue/test-utils";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
-const state = vi.hoisted(() => ({
-  presetsRoot: "/presets" as string | null,
-  startMode: "error" as "error" | "validation",
-  onFailed: (_message: string) => {},
-}));
-
-vi.mock("./api", () => ({
-  getCatalog: () =>
-    Promise.resolve({
-      presetsRoot: state.presetsRoot,
-      catalog: {
-        landscapes: [{ id: "plain", kind: "plain", name: "равнина", description: "", plantType: null }],
-        buildings: [
-          { id: "rectangular", kind: "rectangular", name: "Прямоугольный", description: "", plantType: null },
-        ],
-        plants: [
-          { id: "deciduous-tree", kind: "deciduous-tree", name: "дерево", description: "", plantType: "tree" },
-          { id: "bush", kind: "bush", name: "куст", description: "", plantType: "bush" },
-          { id: "sparse-grass", kind: "sparse-grass", name: "трава", description: "", plantType: "grass" },
-        ],
-      },
-    }),
-  getPointClasses: () => Promise.resolve([]),
-  getDefaultOutputDir: () => Promise.resolve("/tmp/out"),
-  startGeneration: () =>
-    state.startMode === "validation"
-      ? Promise.reject(
-          JSON.stringify([{ field: "elements", message: "во всех элементах нулевое количество" }]),
-        )
-      : Promise.reject(new Error("нет каталога")),
-  cancelGeneration: () => Promise.resolve(true),
-  onProgress: () => Promise.resolve(() => {}),
-  onFinished: () => Promise.resolve(() => {}),
-  onFailed: (cb: (message: string) => void) => {
-    state.onFailed = cb;
-    return Promise.resolve(() => {});
-  },
-}));
-
-vi.mock("@tauri-apps/plugin-dialog", () => ({ open: () => Promise.resolve(null) }));
-
+import { expect,it,vi } from "vitest";
 import App from "./App.vue";
-
-beforeEach(() => {
-  localStorage.clear();
-  state.presetsRoot = "/presets";
-  state.startMode = "error";
-  state.onFailed = () => {};
-});
-
-async function mountApp() {
-  const wrapper = mount(App);
-  await flushPromises();
-  return wrapper;
-}
-
-describe("App shell", () => {
-  it("explains a missing preset catalogue and blocks the run", async () => {
-    state.presetsRoot = null;
-    const wrapper = await mountApp();
-    const banner = wrapper.find(".banner-error");
-    expect(banner.exists()).toBe(true);
-    expect(banner.text()).toContain("Каталог пресетов не найден");
-    expect(wrapper.find("#start-run").attributes("disabled")).toBeDefined();
-  });
-
-  it("returns to an error state when the run fails", async () => {
-    const wrapper = await mountApp();
-    expect(wrapper.find("#start-run").attributes("disabled")).toBeUndefined();
-    state.onFailed("генерация прервана паникой: index out of bounds");
-    await flushPromises();
-    expect(wrapper.text()).toContain("Запуск прерван");
-    expect(wrapper.text()).toContain("генерация прервана паникой");
-    expect(wrapper.find("#start-run").attributes("disabled")).toBeUndefined();
-  });
-
-  it("turns backend validation issues into a field summary instead of raw json", async () => {
-    state.startMode = "validation";
-    const wrapper = await mountApp();
-    await wrapper.find("#start-run").trigger("click");
-    await flushPromises();
-    expect(wrapper.find(".validation-summary").exists()).toBe(true);
-    expect(wrapper.text()).toContain("во всех элементах нулевое количество");
-    expect(wrapper.text()).not.toContain("\"field\"");
-    expect(wrapper.text()).not.toContain("Запуск прерван");
-  });
+const invoke = vi.hoisted(()=>vi.fn(async (cmd:string,_args?:unknown)=>{
+ if(cmd==="default_output_dir")return "/out";
+ if(cmd==="terrain_catalog")return ["/presets",[["open-field","Поле"]]];
+ if(cmd==="generate_dataset")throw new Error("Диск заполнен");
+}));
+vi.mock("@tauri-apps/api/core",()=>({invoke}));
+vi.mock("@tauri-apps/api/path",()=>({join:async()=>"/out/run"}));
+vi.mock("@tauri-apps/api/event",()=>({listen:async()=>()=>{}}));
+vi.mock("@tauri-apps/plugin-dialog",()=>({open:async()=>null}));
+it("sends weighted scans, converts percentages, surfaces failures",async()=>{
+ const app=mount(App);
+ await flushPromises();
+ expect(app.text()).toContain("Поле");
+ expect(app.find("canvas").exists()).toBe(false);
+ await app.find("form").trigger("submit");
+ await flushPromises();
+ expect(invoke).toHaveBeenCalledWith("generate_dataset",expect.objectContaining({
+  plan:expect.objectContaining({validation:0.2,noise:0.004,weights:{"open-field":1},shots:["single","bezier"]})
+ }));
+ expect(app.get('[role="alert"]').text()).toContain("Диск заполнен");
+ app.unmount();
 });

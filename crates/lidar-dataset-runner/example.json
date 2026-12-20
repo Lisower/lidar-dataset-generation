@@ -1,0 +1,11 @@
+{
+  "seed": 42,
+  "terrains": 2,
+  "validation": 0.5,
+  "weights": {"open-field": 1},
+  "shots": ["single", "sphere", "bezier", "stations"],
+  "frames": 3,
+  "rays": true,
+  "density": 1,
+  "budget": 20000
+}
