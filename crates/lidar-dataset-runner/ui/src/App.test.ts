@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   presetsRoot: "/presets" as string | null,
   startMode: "error" as "error" | "validation",
+  preview: vi.fn(),
   onFailed: (_message: string) => {},
 }));
 
@@ -12,6 +13,7 @@ vi.mock("./api", () => ({
     Promise.resolve({
       presetsRoot: state.presetsRoot,
       catalog: {
+        terrains: [{ id: "forest", kind: "forest", name: "Лес", description: "", plantType: null }],
         landscapes: [{ id: "plain", kind: "plain", name: "равнина", description: "", plantType: null }],
         buildings: [
           { id: "rectangular", kind: "rectangular", name: "Прямоугольный", description: "", plantType: null },
@@ -23,6 +25,7 @@ vi.mock("./api", () => ({
         ],
       },
     }),
+  previewGeneration: state.preview,
   getPointClasses: () => Promise.resolve([]),
   getDefaultOutputDir: () => Promise.resolve("/tmp/out"),
   startGeneration: () =>
@@ -58,6 +61,26 @@ async function mountApp() {
 }
 
 describe("App shell", () => {
+  it("requests a terrain automatically and discards results after returning to manual mode", async () => {
+    const wrapper = await mountApp();
+    let reject!: (reason: string) => void;
+    state.preview.mockReturnValueOnce(new Promise((_, fail) => { reject = fail; }));
+    vi.useFakeTimers();
+    try {
+      await wrapper.get("#mode-terrain").trigger("click");
+      await vi.advanceTimersByTimeAsync(350);
+      expect(state.preview).toHaveBeenCalledWith(expect.objectContaining({ terrain: "forest" }), 0);
+      await wrapper.get(".mode button").trigger("click");
+      reject("Устаревший ответ");
+      await flushPromises();
+      expect(wrapper.text()).not.toContain("Устаревший ответ");
+      expect(wrapper.find("#field-landscape").exists()).toBe(true);
+    } finally {
+      wrapper.unmount();
+      vi.useRealTimers();
+    }
+  });
+
   it("explains a missing preset catalogue and blocks the run", async () => {
     state.presetsRoot = null;
     const wrapper = await mountApp();

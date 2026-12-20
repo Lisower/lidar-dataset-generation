@@ -8,6 +8,7 @@ import { DEFAULT_CAMERA, boundsOf, classColor, projectPoint, type Camera } from 
 const props = withDefaults(
   defineProps<{
     preview: ScenePreview | null;
+    terrainName?: string;
     classes: ClassDto[];
     loading: boolean;
     error: string;
@@ -26,6 +27,7 @@ const emit = defineEmits<{
 
 const canvas = ref<HTMLCanvasElement | null>(null);
 const frame = ref<HTMLElement | null>(null);
+const showRoads = ref(true);
 const camera = ref<Camera>({ ...DEFAULT_CAMERA });
 const size = ref({ width: 0, height: 0 });
 
@@ -111,12 +113,28 @@ function draw() {
   // которая к камере ближе.
   projected.sort((a, b) => b.depth - a.depth);
 
-  const radius = width > 900 ? 1.3 : 1;
+  const radius = props.terrainName ? 1.65 : width > 900 ? 1.3 : 1;
   for (const point of projected) {
     context.fillStyle = point.color;
     context.fillRect(point.x, point.y, radius, radius);
   }
+
+  // Оси улиц из TerrainScene не меняют точки и их классы в XYZ.
+  if (!showRoads.value) return;
+  for (const path of props.preview?.roads ?? []) {
+    context.beginPath();
+    context.strokeStyle = "#f5b64a";
+    context.lineWidth = 2;
+    path.forEach((point, index) => {
+      const { x, y } = projectPoint(point, view, box, width, height);
+      if (index === 0) context.moveTo(x, y);
+      else context.lineTo(x, y);
+    });
+    context.stroke();
+  }
 }
+
+watch(showRoads, draw);
 
 let resizeObserver: ResizeObserver | null = null;
 
@@ -246,6 +264,15 @@ function setIndex(event: Event) {
       </div>
     </div>
 
+    <div v-if="terrainName" class="summary">
+      <strong>{{ terrainName }}</strong>
+      <span v-if="preview" class="muted">{{ preview.landscape }}</span>
+      <button v-if="preview?.roads?.length" class="btn" type="button"
+        :aria-pressed="showRoads" @click="showRoads = !showRoads">
+        Оси улиц · {{ preview.roads.length }}
+      </button>
+    </div>
+
     <p v-if="!available" class="notice muted">
       Каталог пресетов не найден, показать сцену не из чего.
     </p>
@@ -277,7 +304,7 @@ function setIndex(event: Event) {
           <span class="numeric muted">{{ formatPoints(row.count) }}</span>
         </li>
       </ul>
-      <p class="muted numeric">{{ shownText }}, сцена с сидом {{ preview.seed }}</p>
+      <p class="muted numeric">{{ shownText }} · seed {{ preview.seedText ?? preview.seed }}</p>
     </div>
   </section>
 </template>
@@ -289,6 +316,21 @@ function setIndex(event: Event) {
   gap: var(--space-2);
   min-height: 0;
   height: 100%;
+}
+
+.summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.summary button { margin-left: auto; padding: 3px 8px; }
+.summary button[aria-pressed="true"]::before {
+  content: "";
+  width: 14px;
+  height: 2px;
+  background: #f5b64a;
 }
 
 .viewer-head {

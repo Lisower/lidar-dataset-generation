@@ -14,6 +14,7 @@ const recipe: Recipe = {
 };
 
 const catalog: Catalog = {
+  terrains: [],
   landscapes: [{ id: "plain", kind: "plain", name: "равнина", description: "", plantType: null }],
   buildings: [
     { id: "rectangular", kind: "rectangular", name: "Прямоугольный", description: "", plantType: null },
@@ -29,6 +30,12 @@ beforeEach(() => {
 });
 
 describe("draft storage", () => {
+  it("preserves a terrain ID even if the preset was removed", () => {
+    const draft = { recipe: { ...recipe, terrain: "missing" }, outputDir: "/tmp" };
+    saveDraft(draft);
+    expect(reconcileRecipe(loadDraft()!.recipe, catalog)).toEqual(draft.recipe);
+  });
+
   it("round-trips a draft", () => {
     saveDraft({ recipe, outputDir: "/tmp/out" });
     expect(loadDraft()).toEqual({ recipe, outputDir: "/tmp/out" });

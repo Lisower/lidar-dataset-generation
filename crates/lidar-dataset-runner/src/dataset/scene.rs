@@ -443,6 +443,7 @@ mod tests {
         let recipe = Recipe {
             scenes: 1,
             seed: 0,
+            terrain: None,
             landscape: "plain".into(),
             max_slope_deg: 25.0,
             elements: vec![ElementSpec {
@@ -471,6 +472,7 @@ mod tests {
         let recipe = Recipe {
             scenes: 3,
             seed: 0,
+            terrain: None,
             landscape: "slope".into(),
             max_slope_deg: 25.0,
             elements: vec![ElementSpec {
@@ -491,6 +493,7 @@ mod tests {
         let recipe = Recipe {
             scenes: 1,
             seed: 0,
+            terrain: None,
             landscape: "нет-такого".into(),
             max_slope_deg: 25.0,
             elements: vec![ElementSpec {
@@ -521,6 +524,7 @@ mod tests {
         let recipe = Recipe {
             scenes: 1,
             seed: 7,
+            terrain: None,
             landscape: "plain".into(),
             max_slope_deg: 10.0,
             elements: vec![ElementSpec {
@@ -553,6 +557,7 @@ mod tests {
         let recipe = Recipe {
             scenes: 1,
             seed: 3,
+            terrain: None,
             landscape: "plain".into(),
             max_slope_deg: 20.0,
             elements: vec![ElementSpec {
@@ -577,6 +582,7 @@ mod tests {
         let recipe = Recipe {
             scenes: 1,
             seed: 11,
+            terrain: None,
             landscape: "plain".into(),
             max_slope_deg: 30.0,
             elements: vec![
@@ -637,6 +643,7 @@ mod tests {
         let recipe = Recipe {
             scenes: 1,
             seed: 1,
+            terrain: None,
             landscape: "plain".into(),
             max_slope_deg: 30.0,
             elements: vec![ElementSpec {
@@ -659,6 +666,7 @@ mod tests {
         let recipe = Recipe {
             scenes: 1,
             seed: 21,
+            terrain: None,
             landscape: "plain".into(),
             max_slope_deg: 30.0,
             elements: vec![
@@ -716,6 +724,7 @@ mod tests {
         let recipe = Recipe {
             scenes: 1,
             seed: 4,
+            terrain: None,
             landscape: "plain".into(),
             max_slope_deg: 30.0,
             elements: vec![

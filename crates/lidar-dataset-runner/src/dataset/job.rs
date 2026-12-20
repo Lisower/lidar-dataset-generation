@@ -15,10 +15,9 @@ use std::time::Instant;
 
 use super::catalog::Catalog;
 use super::export::{write_run_report, write_scene};
-use super::merge::scene_cloud;
+use super::build::build_scene;
 use super::recipe::Recipe;
-use super::scene::compose;
-use super::stats::{ProgressEvent, RunReport, SceneError, Totals, scene_stats};
+use super::stats::{ProgressEvent, RunReport, SceneError, Totals};
 
 /// Параметры запуска батча.
 pub struct BatchOptions {
@@ -53,15 +52,13 @@ pub fn run_batch(
         }
 
         let scene_started = Instant::now();
-        let built = compose(catalog, recipe, index).and_then(|scene| {
-            let cloud = scene_cloud(&scene);
-            let stats = scene_stats(index, &scene, &cloud, String::new(), 0, 0);
-            let bytes = write_scene(&options.output_dir, &cloud, &stats)?;
-            Ok((scene, stats, bytes))
+        let built = build_scene(catalog, recipe, index).and_then(|scene| {
+            let bytes = write_scene(&options.output_dir, &scene.cloud, &scene.stats)?;
+            Ok((scene.stats, bytes))
         });
 
         match built {
-            Ok((_scene, stats, bytes)) => {
+            Ok((stats, bytes)) => {
                 let elapsed_ms = scene_started.elapsed().as_millis() as u64;
                 let mut stats = stats;
                 stats.elapsed_ms = elapsed_ms;
@@ -134,6 +131,10 @@ fn resolved_presets(catalog: &Catalog, recipe: &Recipe) -> std::collections::BTr
         resolved.insert(id.to_string(), format!("{category}/{name}"));
     };
 
+    if let Some(id) = &recipe.terrain {
+        insert("terrains", id);
+        return resolved;
+    }
     insert("landscapes", &recipe.landscape);
     for element in &recipe.elements {
         insert(element.kind.category(), &element.preset_id);
@@ -161,6 +162,7 @@ mod tests {
         Recipe {
             scenes,
             seed: 123,
+            terrain: None,
             landscape: "plain".into(),
             max_slope_deg: 30.0,
             elements: vec![ElementSpec {
@@ -265,6 +267,7 @@ mod tests {
         let recipe = Recipe {
             scenes: 2,
             seed: 42,
+            terrain: None,
             landscape: "plain".into(),
             max_slope_deg: 25.0,
             elements: vec![
@@ -320,6 +323,7 @@ mod tests {
         let recipe = Recipe {
             scenes: 1,
             seed: 12648430,
+            terrain: None,
             landscape: "river".into(),
             max_slope_deg: 30.0,
             elements: vec![
@@ -376,5 +380,23 @@ mod tests {
         }
         assert!(classes.contains(&PointClass::Water.code()), "нет класса water");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn territory_export_matches_preview_and_only_resolves_the_selected_preset() {
+        let catalog = load_catalog(&repo_presets());
+        let dir = target_dir("runner-terrain-export");
+        let mut recipe = tiny_recipe(1);
+        recipe.terrain = Some("coastal-village".into());
+        let view = super::super::preview::preview_scene(&catalog, &recipe, 0).unwrap();
+        let report = run_batch(&catalog, &recipe, &options(dir.clone(), "terrain"), &mut |_| {});
+        assert!(report.errors.is_empty(), "{:?}", report.errors);
+        assert_eq!(report.resolved.len(), 1);
+        assert!(report.resolved["coastal-village"].starts_with("terrains/"));
+        assert_eq!(report.scenes[0].by_class, view.stats.by_class);
+        assert_eq!(report.scenes[0].objects, view.stats.objects);
+        let saved: RunReport = serde_json::from_slice(&std::fs::read(dir.join("run.json")).unwrap()).unwrap();
+        assert_eq!(saved.recipe.terrain, recipe.terrain);
+        assert_eq!(std::fs::metadata(dir.join("scene-0000.xyz")).unwrap().len(), saved.scenes[0].bytes);
     }
 }

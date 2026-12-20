@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
 import { open } from "@tauri-apps/plugin-dialog";
 import { Play, RotateCcw } from "lucide-vue-next";
 import RecipeForm from "./components/RecipeForm.vue";
@@ -52,7 +52,7 @@ const CATALOGUE_MISSING =
   "Каталог пресетов не найден. Приложению нужна папка presets рядом с исполняемым файлом или переменная окружения LIDAR_PRESETS.";
 
 const state = ref<RunState>("idle");
-const catalog = ref<Catalog>({ landscapes: [], buildings: [], plants: [] });
+const catalog = ref<Catalog>({ terrains: [], landscapes: [], buildings: [], plants: [] });
 const presetsRoot = ref<string | null>(null);
 const classes = ref<ClassDto[]>([]);
 const outputDir = ref("");
@@ -61,7 +61,7 @@ const failure = ref("");
 const jobId = ref<string | null>(null);
 const progress = ref<ProgressEvent | null>(null);
 const report = ref<RunReport | null>(null);
-const preview = ref<ScenePreview | null>(null);
+const preview = shallowRef<ScenePreview | null>(null);
 const previewLoading = ref(false);
 const previewError = ref("");
 const previewIndex = ref(0);
@@ -90,13 +90,12 @@ const catalogueProblem = computed(() => {
   return "";
 });
 
-const startDisabled = computed(
-  () => running.value || presetsRoot.value === null || catalogEmpty.value,
-);
-
 const catalogueReady = computed(() => presetsRoot.value !== null && !catalogEmpty.value);
 
-const canPreview = computed(() => catalogueReady.value);
+const activeTerrain = computed(() => catalog.value.terrains.find((p) => p.id === recipe.value.terrain));
+const canPreview = computed(() => catalogueReady.value && (!recipe.value.terrain || !!activeTerrain.value));
+
+const startDisabled = computed(() => running.value || !canPreview.value);
 
 async function loadCatalog() {
   const info = await getCatalog();
@@ -153,35 +152,72 @@ async function start() {
   }
 }
 
+// Пока собирается тяжёлая сцена, оставляем в очереди только последний выбор.
+let revision = 0;
+let queued = false;
+let timer: ReturnType<typeof setTimeout> | undefined;
+
 async function loadPreview() {
-  if (!canPreview.value || previewLoading.value) {
+  clearTimeout(timer);
+  if (!canPreview.value) return;
+  if (previewLoading.value) {
+    queued = true;
     return;
   }
+  const requested = revision;
   previewLoading.value = true;
   previewError.value = "";
+  issues.value = [];
   try {
-    preview.value = await previewGeneration(recipe.value, previewIndex.value);
+    const result = await previewGeneration(recipe.value, previewIndex.value);
+    if (requested === revision) preview.value = result;
   } catch (error) {
+    if (requested !== revision) return;
     const parsed = validationIssues(error);
     if (parsed) {
       issues.value = parsed;
-      previewError.value = "Рецепт не прошёл проверку, посмотрите сводку ошибок в форме.";
+      previewError.value = "Проверьте параметры сцены в форме.";
     } else {
       previewError.value = String(error);
     }
   } finally {
     previewLoading.value = false;
+    if (queued) {
+      queued = false;
+      void loadPreview();
+    }
   }
 }
 
-function setPreviewIndex(value: number) {
-  previewIndex.value = value;
-  if (preview.value) {
-    void loadPreview();
+function invalidatePreview() {
+  revision++;
+  queued = false;
+  clearTimeout(timer);
+  preview.value = null;
+  previewError.value = "";
+  issues.value = [];
+}
+
+watch(recipe, (next, previous) => {
+  invalidatePreview();
+  report.value = null;
+  progress.value = null;
+  if (state.value === "finished" || state.value === "cancelled") state.value = "idle";
+  if (next.terrain !== previous.terrain || previewIndex.value >= next.scenes) {
+    previewIndex.value = 0;
   }
+  if (next.terrain && canPreview.value) timer = setTimeout(loadPreview, 250);
+});
+
+function setPreviewIndex(value: number) {
+  const refresh = preview.value || previewLoading.value || recipe.value.terrain;
+  previewIndex.value = value;
+  invalidatePreview();
+  if (refresh) void loadPreview();
 }
 
 function showScene(index: number) {
+  invalidatePreview();
   previewIndex.value = index;
   void loadPreview();
 }
@@ -255,14 +291,14 @@ onMounted(async () => {
       state.value = finished.cancelled ? "cancelled" : "finished";
       const first = finished.scenes[0];
       if (first) {
-        previewIndex.value = first.index;
-        void loadPreview();
+        showScene(first.index);
       }
     }),
   );
 });
 
 onUnmounted(() => {
+  invalidatePreview();
   if (draftTimer !== null) {
     clearTimeout(draftTimer);
     draftTimer = null;
@@ -298,6 +334,7 @@ onUnmounted(() => {
       <section class="app-viewer">
         <SceneViewer
           :preview="preview"
+          :terrain-name="activeTerrain?.name"
           :classes="classes"
           :loading="previewLoading"
           :error="previewError"

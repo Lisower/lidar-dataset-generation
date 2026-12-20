@@ -6,10 +6,12 @@ export interface PresetDto {
   kind: string;
   name: string;
   description: string;
+  group?: string;
   plantType: string | null;
 }
 
 export interface Catalog {
+  terrains: PresetDto[];
   landscapes: PresetDto[];
   buildings: PresetDto[];
   plants: PresetDto[];
@@ -36,6 +38,7 @@ export interface ElementSpec {
 }
 
 export interface Recipe {
+  terrain?: string;
   scenes: number;
   seed: number;
   landscape: string;
@@ -105,6 +108,9 @@ export interface RunReport {
 }
 
 export interface ScenePreview {
+  landscape?: string;
+  roads?: [number, number, number][][];
+  seedText?: string;
   index: number;
   seed: number;
   frame: string;

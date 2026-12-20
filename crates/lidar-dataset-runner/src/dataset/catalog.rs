@@ -14,7 +14,7 @@
 
 use std::path::{Path, PathBuf};
 
-use generation_core::presets::{PresetMeta, PresetStore, load_preset_config};
+use generation_core::presets::{PresetGroup, PresetMeta, PresetStore, load_preset_config};
 use plants_generator::{PlantConfig, PlantType};
 use serde::Serialize;
 
@@ -32,12 +32,17 @@ pub struct PresetDto {
     pub description: String,
     /// Только для растений: `"tree" | "bush" | "grass"`.
     pub plant_type: Option<String>,
+    /// Имя ближайшей группы из манифеста.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
 }
 
 /// Каталог пресетов по категориям вместе с корнем, из которого он прочитан.
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Catalog {
+    /// Готовые территории из presets/terrains.
+    pub terrains: Vec<PresetDto>,
     /// Пресеты ландшафтов.
     pub landscapes: Vec<PresetDto>,
     /// Пресеты зданий.
@@ -53,9 +58,10 @@ pub struct Catalog {
 }
 
 impl Catalog {
-    /// Пресеты категории по её имени (`"landscapes" | "buildings" | "plants"`).
+    /// Пресеты категории по её имени (`"terrains" | "landscapes" | "buildings" | "plants"`).
     pub fn category(&self, category: &str) -> &[PresetDto] {
         match category {
+            "terrains" => &self.terrains,
             "landscapes" => &self.landscapes,
             "buildings" => &self.buildings,
             "plants" => &self.plants,
@@ -98,6 +104,7 @@ fn plant_type_name(kind: PlantType) -> String {
 /// диагностику показывает UI, а запуск генерации отсекает валидация рецепта.
 pub fn load_catalog(presets_root: &Path) -> Catalog {
     Catalog {
+        terrains: category_presets(presets_root, "terrains"),
         landscapes: category_presets(presets_root, "landscapes"),
         buildings: category_presets(presets_root, "buildings"),
         plants: category_presets(presets_root, "plants"),
@@ -107,12 +114,17 @@ pub fn load_catalog(presets_root: &Path) -> Catalog {
 
 /// Пресеты одной категории; для растений дополнительно читается тип.
 fn category_presets(presets_root: &Path, category: &str) -> Vec<PresetDto> {
+    fn group_name(groups: &[PresetGroup], dir: &Path) -> Option<String> {
+        let group = groups.iter().find(|g| dir.starts_with(&g.dir))?;
+        group_name(&group.groups, dir).or_else(|| Some(group.name.clone()))
+    }
     let store = PresetStore::discover(category, presets_root);
     store
         .presets
         .iter()
         .map(|meta| PresetDto {
             id: meta.id.clone(),
+            group: group_name(&store.groups, &meta.dir),
             kind: meta.kind.clone(),
             name: meta.name.clone(),
             description: meta.description.clone(),

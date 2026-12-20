@@ -150,11 +150,6 @@ pub fn scene_stats(
     bytes: u64,
     elapsed_ms: u64,
 ) -> SceneStats {
-    let mut by_class: BTreeMap<u8, u64> = BTreeMap::new();
-    for point in &cloud.points {
-        *by_class.entry(point.class.code()).or_insert(0) += 1;
-    }
-
     let mut objects: BTreeMap<String, ObjectCounts> = BTreeMap::new();
     let placed = [
         ("building", scene.buildings.len()),
@@ -173,16 +168,34 @@ pub fn scene_stats(
         );
     }
 
+    let mut stats = cloud_stats(index, scene.seed.value(), cloud, objects);
+    stats.file = file;
+    stats.bytes = bytes;
+    stats.elapsed_ms = elapsed_ms;
+    stats
+}
+
+pub(super) fn cloud_stats(
+    index: u32,
+    seed: u64,
+    cloud: &PointCloud,
+    objects: BTreeMap<String, ObjectCounts>,
+) -> SceneStats {
+    let mut by_class: BTreeMap<u8, u64> = BTreeMap::new();
+    for point in &cloud.points {
+        *by_class.entry(point.class.code()).or_insert(0) += 1;
+    }
+
     SceneStats {
         index,
-        seed: scene.seed.value(),
-        file,
-        bytes,
+        seed,
+        file: String::new(),
+        bytes: 0,
         points: cloud.len() as u64,
         by_class,
         objects,
         bbox: bbox_of(cloud),
-        elapsed_ms,
+        elapsed_ms: 0,
         frame: FRAME_Z_UP.to_string(),
     }
 }
@@ -221,6 +234,7 @@ mod tests {
         let recipe = Recipe {
             scenes: 1,
             seed: 5,
+            terrain: None,
             landscape: "plain".into(),
             max_slope_deg: 30.0,
             elements: vec![

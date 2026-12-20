@@ -20,6 +20,8 @@ function isRecipe(value: unknown): value is Recipe {
   }
   const candidate = value as Partial<Recipe>;
   return (
+    (candidate.terrain === undefined ||
+      (typeof candidate.terrain === "string" && candidate.terrain.length > 0)) &&
     typeof candidate.scenes === "number" &&
     typeof candidate.seed === "number" &&
     typeof candidate.landscape === "string" &&

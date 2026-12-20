@@ -4,6 +4,7 @@
 //! Модуль не знает про Tauri и `AppHandle`: прогресс отдаётся колбэком, отмена
 //! — флагом `AtomicBool`. Поэтому всё здесь тестируется обычным `cargo test`.
 
+mod build;
 pub mod catalog;
 pub mod export;
 pub mod job;

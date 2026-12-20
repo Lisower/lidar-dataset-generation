@@ -15,7 +15,7 @@ use generation_core::PointCloud;
 use serde::Serialize;
 
 use super::recipe::Recipe;
-use super::scene::Scene;
+use super::build::{BuiltScene, build_scene};
 use super::stats::{BBox, SceneStats};
 
 /// Сколько точек максимум отдаётся в превью.
@@ -43,23 +43,30 @@ pub struct ScenePreview {
     pub points_shown: u64,
     /// Статистика сцены без имени файла и размеров.
     pub stats: SceneStats,
+    /// Фактически выбранный рельеф и оси улиц для наложения на превью.
+    pub landscape: String,
+    pub roads: Vec<Vec<[f32; 3]>>,
+    /// Строка сохраняет точность u64 в WebView.
+    pub seed_text: String,
 }
 
 impl ScenePreview {
     /// Превью сжатой сцены, собранное из её облака.
-    pub fn new(index: u32, scene: &Scene, cloud: &PointCloud) -> Self {
-        let points = decimate(cloud, PREVIEW_MAX_POINTS);
+    fn new(scene: BuiltScene) -> Self {
+        let BuiltScene { cloud, stats, landscape, roads } = scene;
+        let points = decimate(&cloud, PREVIEW_MAX_POINTS);
         let mut classes: Vec<u8> = points.chunks_exact(4).map(|p| p[3] as u8).collect();
         classes.sort_unstable();
         classes.dedup();
 
-        let mut stats = super::stats::scene_stats(index, scene, cloud, String::new(), 0, 0);
-        stats.file = String::new();
         let points_shown = (points.len() / 4) as u64;
 
         Self {
-            index,
-            seed: scene.seed.value(),
+            index: stats.index,
+            seed: stats.seed,
+            seed_text: stats.seed.to_string(),
+            landscape,
+            roads,
             frame: super::stats::FRAME_Z_UP.to_string(),
             bbox: stats.bbox,
             points_shown,
@@ -123,9 +130,7 @@ pub fn preview_scene(
     if !issues.is_empty() {
         return Err(crate::error::RunnerError::Validation(issues));
     }
-    let scene = super::scene::compose(catalog, recipe, index)?;
-    let cloud = super::merge::scene_cloud(&scene);
-    Ok(ScenePreview::new(index, &scene, &cloud))
+    build_scene(catalog, recipe, index).map(ScenePreview::new)
 }
 
 #[cfg(test)]
@@ -195,6 +200,7 @@ mod tests {
         let recipe = Recipe {
             scenes: 1,
             seed: 3,
+            terrain: None,
             landscape: "plain".into(),
             max_slope_deg: 25.0,
             elements: vec![super::super::recipe::ElementSpec {
@@ -220,10 +226,55 @@ mod tests {
         let recipe = Recipe {
             scenes: 1,
             seed: 3,
+            terrain: None,
             landscape: "no-such-landscape".into(),
             max_slope_deg: 25.0,
             elements: Vec::new(),
         };
         assert!(preview_scene(&catalog, &recipe, 0).is_err());
+    }
+
+    fn territory(id: &str) -> Recipe {
+        Recipe {
+            scenes: 2,
+            seed: 17,
+            terrain: Some(id.into()),
+            landscape: String::new(),
+            max_slope_deg: 0.0,
+            elements: vec![],
+        }
+    }
+
+    #[test]
+    fn terrain_preview_matches_generator_and_rejects_unknown_ids() {
+        let catalog = super::super::catalog::load_catalog(&super::super::test_support::repo_presets());
+        let recipe = territory("coastal-village");
+        let preview = preview_scene(&catalog, &recipe, 0).unwrap();
+        assert_eq!(preview.seed, 17);
+        assert_eq!(preview.roads.len(), 2);
+        let meta = catalog.meta("terrains", "coastal-village").unwrap();
+        let data = generation_core::presets::load_preset_config(&meta).unwrap();
+        let reference = terrains_generator::try_generate_from_data(
+            &data, generation_core::Seed::new(17), Some(&catalog.presets_root)
+        ).unwrap();
+        assert_eq!(preview.points, decimate(&reference.point_cloud(), PREVIEW_MAX_POINTS));
+        assert_eq!(preview.stats.objects["building"].placed as usize, reference.buildings.len());
+        assert_ne!(preview.seed, preview_scene(&catalog, &recipe, 1).unwrap().seed);
+        assert!(preview_scene(&catalog, &territory("unknown-terrain"), 0).is_err());
+    }
+
+    #[test]
+    fn preview_every_terrain_from_disk() {
+        let catalog = super::super::catalog::load_catalog(&super::super::test_support::repo_presets());
+        for preset in terrains_generator::TerrainPreset::ALL {
+            assert!(catalog.terrains.iter().any(|t| t.id == preset.name()), "{}", preset.name());
+        }
+        for item in &catalog.terrains {
+            let view = preview_scene(&catalog, &territory(&item.id), 0)
+                .unwrap_or_else(|e| panic!("{} — {e}", item.id));
+            assert!(view.points_shown > 0, "{}", item.id);
+            assert_eq!(view.points_total, view.stats.points);
+            assert_eq!(view.points.len() as u64, view.points_shown * 4);
+        }
     }
 }

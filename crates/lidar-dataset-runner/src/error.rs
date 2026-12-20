@@ -33,6 +33,10 @@ pub enum RunnerError {
         id: String,
     },
 
+    /// Ошибка разрешения источников или параметров территории.
+    #[error("Не удалось собрать территорию «{id}». {message}")]
+    Terrain { id: String, message: String },
+
     /// Каталог пресетов пуст или не найден.
     #[error("каталог пресетов пуст или не найден")]
     EmptyCatalog,

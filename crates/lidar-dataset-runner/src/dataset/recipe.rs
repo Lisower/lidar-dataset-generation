@@ -90,6 +90,9 @@ pub struct Recipe {
     pub scenes: u32,
     /// Базовый сид запуска.
     pub seed: u64,
+    /// При выборе готовой территории ручные параметры сохраняются, но не применяются.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terrain: Option<String>,
     /// id пресета ландшафта из каталога.
     pub landscape: String,
     /// Максимальный уклон под объектами, градусы.
@@ -148,6 +151,16 @@ pub fn validate(recipe: &Recipe, catalog: &Catalog) -> Vec<ValidationIssue> {
             "scenes",
             format!("число сцен должно быть от 1 до {MAX_SCENES}"),
         ));
+    }
+
+    if let Some(id) = &recipe.terrain {
+        if !catalog.terrains.iter().any(|preset| &preset.id == id) {
+            issues.push(ValidationIssue::new(
+                "terrain",
+                format!("Территория «{id}» не найдена в каталоге. Выберите другой пресет."),
+            ));
+        }
+        return issues;
     }
 
     if !recipe.max_slope_deg.is_finite()
@@ -303,6 +316,7 @@ mod tests {
         let recipe = Recipe {
             scenes: 2,
             seed: 42,
+            terrain: None,
             landscape: "plain".into(),
             max_slope_deg: 25.0,
             elements: vec![
@@ -332,6 +346,7 @@ mod tests {
         let recipe = Recipe {
             scenes: 1,
             seed: 1,
+            terrain: None,
             landscape: "plain".into(),
             max_slope_deg: 25.0,
             elements: vec![ElementSpec {
@@ -351,6 +366,7 @@ mod tests {
         let recipe = Recipe {
             scenes: 0,
             seed: 0,
+            terrain: None,
             landscape: "нет-такого".into(),
             max_slope_deg: 90.0,
             elements: vec![ElementSpec {
@@ -376,6 +392,7 @@ mod tests {
         let recipe = Recipe {
             scenes: 1,
             seed: 0,
+            terrain: None,
             landscape: "plain".into(),
             max_slope_deg: 20.0,
             elements: vec![ElementSpec {

@@ -215,6 +215,7 @@ mod tests {
         let recipe = Recipe {
             scenes: 1,
             seed: 12648430,
+            terrain: None,
             landscape: "plain".into(),
             max_slope_deg: 30.0,
             elements: vec![
@@ -249,6 +250,7 @@ mod tests {
             recipe: crate::dataset::recipe::Recipe {
                 scenes: 1,
                 seed: 3,
+                terrain: None,
                 landscape: "plain".into(),
                 max_slope_deg: 20.0,
                 elements: Vec::new(),

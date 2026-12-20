@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { FolderOpen } from "lucide-vue-next";
+import TerrainPicker from "./TerrainPicker.vue";
 import FieldHint from "./FieldHint.vue";
 import ValidationSummary from "./ValidationSummary.vue";
 import PresetSelect from "./PresetSelect.vue";
@@ -37,6 +38,13 @@ const plantTypeByKind: Record<ElementKind, string | null> = {
 };
 
 const recipes = computed(() => props.recipe);
+
+const lastTerrain = ref(props.recipe.terrain);
+
+function setTerrain(id?: string) {
+  if (id) lastTerrain.value = id;
+  patch({ ...recipes.value, terrain: id });
+}
 
 function issueFor(field: string): string | undefined {
   return props.issues.find((issue) => issue.field === field)?.message;
@@ -120,6 +128,7 @@ function setOutput(event: Event) {
 }
 
 function fieldIdFor(field: string): string {
+  if (field === "terrain") return "field-terrain";
   if (field === "scenes" || field === "seed" || field === "maxSlopeDeg" || field === "landscape") {
     const map: Record<string, string> = {
       scenes: "field-scenes",
@@ -163,6 +172,19 @@ function focusField(field: string) {
     <fieldset class="card group">
       <legend>Сцена</legend>
 
+      <div class="mode" role="group" aria-label="Режим сцены">
+        <button type="button" class="btn" :aria-pressed="!recipe.terrain" :disabled="running"
+          @click="setTerrain()">Вручную</button>
+        <button type="button" class="btn" id="mode-terrain" :aria-pressed="!!recipe.terrain"
+          :disabled="running || !catalog.terrains.length"
+          @click="setTerrain(lastTerrain ?? catalog.terrains[0]?.id)">
+          Территории · {{ catalog.terrains.length }}
+        </button>
+      </div>
+
+      <TerrainPicker v-if="recipe.terrain" :presets="catalog.terrains" :disabled="running"
+        :selected="recipe.terrain" @select="setTerrain" />
+
       <div class="row-3">
         <div class="field">
           <label for="field-scenes">Сцен</label>
@@ -193,7 +215,7 @@ function focusField(field: string) {
           <FieldHint id="hint-seed" :text="FIELD_HINT.seed" :error="issueFor('seed')" />
         </div>
 
-        <div class="field">
+        <div v-if="!recipe.terrain" class="field">
           <label for="field-slope">Максимальный уклон, °</label>
           <input
             id="field-slope"
@@ -214,7 +236,7 @@ function focusField(field: string) {
         </div>
       </div>
 
-      <div class="field">
+      <div v-if="!recipe.terrain" class="field">
         <label for="field-landscape">Рельеф</label>
         <PresetSelect
           id="field-landscape"
@@ -229,7 +251,7 @@ function focusField(field: string) {
       </div>
     </fieldset>
 
-    <fieldset class="card group">
+    <fieldset v-if="!recipe.terrain" class="card group">
       <legend>Что поставить на сцену</legend>
 
       <div v-for="kind in kinds" :key="kind" class="element">
@@ -309,6 +331,30 @@ function focusField(field: string) {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+}
+
+.mode {
+  display: flex;
+  gap: var(--space-1);
+  padding: 3px;
+  background: var(--bg);
+  border-radius: var(--radius);
+}
+
+.mode .btn {
+  flex: 1;
+  justify-content: center;
+  background: transparent;
+  border-color: transparent;
+  padding: 6px;
+  color: var(--muted);
+}
+
+.mode .btn[aria-pressed="true"] {
+  color: var(--text);
+  background: var(--surface-2);
+  border-color: var(--border);
+  font-weight: 600;
 }
 
 .row-3 {
