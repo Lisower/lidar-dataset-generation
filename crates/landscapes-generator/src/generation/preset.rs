@@ -968,34 +968,31 @@ fn highlands(preset: LandscapePreset, seed: Seed) -> LandscapeConfig {
             }
             ((0.5, 1.3), (0.05, 0.09))
         }
-        Ridge | Rocks | Saddle => {
-            let count = if preset == Ridge { 1 } else { 2 };
-            for i in 0..count {
-                let (direction, profile) = match preset {
-                    Ridge => (angle, Profile::dip(-h, range(&mut rng, 20.0, 38.0))),
-                    Rocks => (
-                        angle + i as f32 * 1.1,
-                        Profile::dip(-range(&mut rng, 18.0, 40.0), range(&mut rng, 65.0, 98.0)),
-                    ),
-                    // Два пересекающихся профиля с кривизной разного знака.
-                    _ => (
-                        angle + i as f32 * std::f32::consts::FRAC_PI_2,
-                        Profile::dip(if i == 0 { -h } else { h * 0.7 }, 90.0),
-                    ),
-                };
-                let center = if preset == Rocks {
-                    Vec2::new(range(&mut rng, -19.0, 19.0), range(&mut rng, -19.0, 19.0))
-                } else {
-                    Vec2::ZERO
-                };
-                let curve = if preset == Saddle {
-                    let d = Vec2::from_angle(direction) * 80.0;
-                    super::curve::straight(-d, d)
-                } else {
-                    seam_through(center, direction, 9.0, seed.child(i))
-                };
-                cfg.features
-                    .push(TerrainFeature::Step(StepFeature { curve, profile }));
+        Rocks => {
+            // Одна широкая гряда задаёт крупный рельеф, мелкий шум — каменистость.
+            let center = Vec2::new(range(&mut rng, -19.0, 19.0), range(&mut rng, -19.0, 19.0));
+            cfg.features.push(TerrainFeature::Step(StepFeature {
+                curve: seam_through(center, angle, 9.0, seed.child(0)),
+                profile: Profile::dip(-range(&mut rng, 18.0, 40.0), range(&mut rng, 125.0, 165.0)),
+            }));
+            ((1.6, 3.6), (0.09, 0.16))
+        }
+        Ridge => {
+            cfg.features.push(TerrainFeature::Step(StepFeature {
+                curve: seam_through(Vec2::ZERO, angle, 9.0, seed.child(0)),
+                profile: Profile::dip(-h, range(&mut rng, 20.0, 38.0)),
+            }));
+            ((1.6, 3.6), (0.09, 0.16))
+        }
+        Saddle => {
+            // Два пересекающихся профиля с кривизной разного знака.
+            for (direction, depth) in [(angle, -h), (angle + std::f32::consts::FRAC_PI_2, h * 0.7)]
+            {
+                let d = Vec2::from_angle(direction) * 80.0;
+                cfg.features.push(TerrainFeature::Step(StepFeature {
+                    curve: super::curve::straight(-d, d),
+                    profile: Profile::dip(depth, 90.0),
+                }));
             }
             ((1.6, 3.6), (0.09, 0.16))
         }
@@ -1030,6 +1027,27 @@ fn default_config() -> LandscapeConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rocks_have_broader_higher_relief_than_hills() {
+        for seed in 0..64 {
+            let rocks = resolve(LandscapePreset::Rocks, Seed::new(seed));
+            let hills = resolve(LandscapePreset::Hills, Seed::new(seed));
+            let [TerrainFeature::Step(rock)] = rocks.features.as_slice() else {
+                panic!("expected a single rock massif");
+            };
+            assert!(rocks.noise.amplitude > hills.noise.amplitude);
+            for feature in &hills.features {
+                let TerrainFeature::Step(hill) = feature else {
+                    panic!("expected a hill")
+                };
+                assert!(rock.profile.eval(0.0) > hill.profile.eval(0.0));
+                // На расстоянии 60 м от оси холм уже закончился, скала ещё нет.
+                assert_eq!(hill.profile.eval(60.0), 0.0);
+                assert!(rock.profile.eval(60.0) > 0.0);
+            }
+        }
+    }
 
     #[test]
     fn resolve_is_deterministic() {
