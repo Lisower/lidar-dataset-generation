@@ -1,4 +1,4 @@
-import type { Recipe } from "../api";
+export type Recipe = { terrainCount:number; scansPerTerrain:number; validationShare:number };
 
 /** Сколько снимков получится по рецепту (территории × снимки с территории). */
 export function totalSamples(recipe: Recipe): number {
@@ -15,6 +15,9 @@ export function splitEstimates(recipe: Recipe): { train: number; validation: num
   const share = Number.isFinite(recipe.validationShare)
     ? Math.min(1, Math.max(0, recipe.validationShare))
     : 0;
-  const validation = Math.round(total * share);
+  const n = Math.floor(recipe.terrainCount);
+  const validation = total && n > 1 && share > 0
+    ? Math.max(1, Math.min(n - 1, Math.round(n * share))) * Math.floor(recipe.scansPerTerrain)
+    : 0;
   return { train: total - validation, validation };
 }

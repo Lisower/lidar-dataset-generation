@@ -14,6 +14,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             options.auto_fov = false;
             continue;
         }
+        if arg == "--sphere" {
+            options.sampling.sphere = true;
+            continue;
+        }
+        if arg == "--rays" {
+            options.sampling.rays = true;
+            continue;
+        }
         if arg == "--list" {
             let selector = lidar_simulator::demo::preset_selector();
             let store = generation_core::presets::PresetStore::discover_all(&selector.presets_root);
@@ -24,11 +32,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         if arg == "--help" || arg == "-h" {
             println!(
-                "lidar-simulator [--headless] [--list] [--preset buildings/cabin]\n  [--trajectory orbit|line] [--fixed-fov] [--source-step 0.3]\n  [--scan-step 0.25] [--noise-probability 0.02] [--noise-extent 0.12]\n  [--frames 24] [--seed 12648430] [--output assets/export/scan.xyz]\nШаг сканера задаётся на плоскости в 10 м от камеры. Ctrl+S: выбор пресетов."
+                "lidar-simulator [--headless] [--list] [--preset buildings/cabin]\n  [--trajectory orbit|line|polyline|bezier|stations] [--fixed-fov] [--source-step 0.3]\n  [--sphere] [--rays] [--density 8 | --scan-step 0.25] [--hfov 90 --vfov 70]\n  [--transmission 0.28] [--noise-probability 0.004] [--noise-extent 1.2]\n  [--frames 24] [--seed 12648430] [--output assets/export/scan.xyz]\nШаг сканера задаётся на плоскости в 10 м от камеры. Ctrl+S: выбор пресетов."
             );
             return Ok(());
         }
         if ![
+            "--density",
+            "--hfov",
+            "--vfov",
+            "--transmission",
             "--source-step",
             "--scan-step",
             "--noise-probability",
@@ -48,7 +60,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .ok_or_else(|| format!("Нужно значение для {arg}"))?;
         match arg.as_str() {
             "--source-step" => options.source_step = value.parse()?,
-            "--scan-step" => options.scanner.sample_step = value.parse()?,
+            "--scan-step" => {
+                options.density = None;
+                options.scanner.sample_step = value.parse()?
+            }
+            "--density" => options.density = Some(value.parse()?),
+            "--transmission" => options.sampling.transmission = value.parse()?,
+            "--hfov" => {
+                options.auto_fov = false;
+                options.scanner.horizontal_fov = value.parse::<f32>()?.to_radians()
+            }
+            "--vfov" => {
+                options.auto_fov = false;
+                options.scanner.vertical_fov = value.parse::<f32>()?.to_radians()
+            }
             "--noise-probability" => options.scanner.noise_probability = value.parse()?,
             "--noise-extent" => options.scanner.noise_extent = value.parse()?,
             "--frames" => options.frames = value.parse()?,
@@ -59,7 +84,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 options.trajectory = match value.as_str() {
                     "orbit" => TrajectoryKind::Orbit,
                     "line" => TrajectoryKind::Line,
-                    _ => return Err("trajectory: ожидается orbit или line".into()),
+                    "polyline" => TrajectoryKind::Polyline,
+                    "bezier" => TrajectoryKind::Bezier,
+                    "stations" => TrajectoryKind::Stations,
+                    _ => return Err("Неизвестная траектория".into()),
                 }
             }
             _ => unreachable!(),
