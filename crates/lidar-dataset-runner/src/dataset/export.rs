@@ -128,6 +128,24 @@ mod tests {
     }
 
     #[test]
+    fn split_is_repeatable_and_covers_each_saved_file_once() {
+        use super::super::stats::DatasetSplit;
+
+        let scenes: Vec<_> = (0..10).map(|index| SceneStats {
+            file: format!("scene-{index:04}.xyz"),
+            index,
+            ..sample_stats(2)
+        }).collect();
+        let split = DatasetSplit::from_scenes(&scenes, 42);
+        assert_eq!(split, DatasetSplit::from_scenes(&scenes, 42));
+        assert_eq!((split.train.len(), split.validation.len()), (8, 2));
+        let mut files = split.train;
+        files.extend(split.validation);
+        files.sort();
+        assert!(files.iter().eq(scenes.iter().map(|s| &s.file)));
+    }
+
+    #[test]
     fn scene_is_written_as_xyz_with_matching_stats() {
         let dir = target_dir("dataset-export-tests");
         let _ = std::fs::remove_dir_all(&dir);
@@ -255,6 +273,7 @@ mod tests {
             },
             resolved: Default::default(),
             scenes: vec![sample_stats(2)],
+            split: Default::default(),
             totals: Default::default(),
             errors: Vec::new(),
             cancelled: false,
